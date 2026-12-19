@@ -6,16 +6,11 @@ import spock.lang.Unroll
 import java.security.MessageDigest
 
 /**
- * The platform emitter must produce byte-for-byte what the product-side emitter it was copied
- * from produced.
+ * The emitter's output, pinned byte for byte.
  *
- * The expected values are md5s of {@code keystone/ksTranspilerService} ({@code ks1}) output,
- * recorded on 2026-09-14 from the live service with the marker line stripped, and re-recorded
- * from the platform emitter on 2026-10-05 -- {@code ks1} is
- * itself a verified byte-identical copy of {@code DymicoScript/dymicoV4Service} at {@code v4m59}.
- * A hash rather than a golden file per case because every case carries the ~59 KB {@code D$}
- * runtime, and the runtime is exactly where a hand-copied emitter breaks (its regexes carry
- * hand-doubled backslashes), so each case re-checks it in full.
+ * Each expected value is the md5 of the whole emitted file. A hash rather than a golden file per
+ * case because every case carries the {@code D$} runtime, so each case re-checks the runtime in
+ * full along with its own code.
  *
  * The cases are the escaping-sensitive paths specifically: readLines/eachLine/replaceAll/matches,
  * backslash and $/backtick literals, nested GStrings, triple quotes, SimpleDateFormat quoted
@@ -23,9 +18,9 @@ import java.security.MessageDigest
  * inheritance with super, static init calling static, metaClass.methods, dynamic properties,
  * @GsNative verbatim bodies, operator overloading and async/await.
  *
- * If one of these fails after an intentional emitter change, the change is real and the hashes
- * must be re-recorded -- from the platform emitter, deliberately, because from then on this IS
- * the reference. If one fails without an intentional change, the emitter has drifted.
+ * If one of these fails after an intentional change to the emitter or to {@code runtime.js}, the
+ * change is real and the hashes must be re-recorded from this emitter, deliberately. If one fails
+ * without an intentional change, the output has drifted.
  */
 class GroovyJsEmitterParitySpec extends Specification {
 
@@ -47,37 +42,37 @@ class GroovyJsEmitterParitySpec extends Specification {
 
         where:
         name           | src                                                                                                             | expected
-        'preamble'     | 'def x = 1'                                                                                                     | '64395dde8639fa401802ad536ee58e7f'
-        'readLines'    | 'println "a\\nb\\nc".readLines().size()'                                                                        | 'aadf5cfbf362ef78e1d9f4f0ecf8caa6'
-        'eachLine'     | 'def s = ""\n"a\\nb".eachLine { l -> s += l }\nprintln s'                                                       | '3cc5d2288f9a3734d850291a5a5c3518'
-        'replaceAll'   | 'println "a-b-c".replaceAll("-", "+")'                                                                          | '4af8696065c131e06381af96f8015230'
-        'replaceFirst' | 'println "aXbXc".replaceFirst("X", "-")'                                                                        | 'c70ef77f01af259a3f48e2071c759522'
-        'matches'      | 'println "abc123".matches("[a-z]+[0-9]+")'                                                                      | '7efa2d630c2399731e07d66d2cdb303b'
-        'regexLiteral' | 'println ("a1b2" =~ /[0-9]/) ? "y" : "n"'                                                                       | 'a10d4c330564a8a41c7ccb7f98199911'
-        'backslashStr' | 'println "path\\\\to\\\\file"'                                                                                  | '06241fc8ec18c420800db0bb78db8f88'
-        'dollarLiteral'| 'println "cost: \\$5 and `tick`"'                                                                               | '59a40a12ef6f541b9ec0b6de93d0792a'
-        'gstrNested'   | 'def m = [a: 1]\nprintln "v=${m.a} s=${"in" + "ner"}"'                                                          | '548509be65992d0c18a859fd034cc4c1'
-        'tripleQuote'  | 'def s = """line1\nline2"""\nprintln s'                                                                         | '06554d898729b2941840eeeac6808080'
-        'dateFormat'   | 'println new Date(0).format("yyyy-MM-dd\'T\'HH:mm")'                                                            | '5356c7b9f34595c3b6e8f3cde10afaeb'
-        'dateParse'    | 'println Date.parse("yyyy-MM-dd", "2026-09-12")'                                                                | '6048f6e4e6f1e48b547d8fd3d4fb219b'
-        'tokenize'     | 'println "a b  c".tokenize().join(",")'                                                                         | '6c3f187ee8b2aacfc746d724f419a4ee'
-        'padLeft'      | 'println "5".padLeft(3, "0")'                                                                                   | '30eb51c9ba66e98492fc53d0f5729e78'
-        'setOps'       | 'def a = [1,2] as Set\nprintln (a + [3]).size() + "/" + (a - [1]).size()'                                       | '3d16b368f18fe9cd96e77b1fb731550e'
-        'mapPlus'      | 'println ([a:1] + [b:2]).size()'                                                                                | '9360e682cb1c0bd636c749ff22552769'
-        'datePlus'     | 'println (new Date(0) + 1).getTime()'                                                                           | '7f038c9f8ba48691a8fc56449ff36cf7'
-        'safeNav'      | 'def x = null\nprintln "" + x?.foo + "/" + x?.size()'                                                           | '3dd97ee696f04da31db8d78f7d442d2b'
-        'spread'       | 'println [[a:1],[a:2]].a.join(",")'                                                                             | '881d76d7705c3495e57711c7aa9f7bf3'
-        'closureCurry' | 'def f = { a, b -> a + b }\nprintln f.curry(1)(2)'                                                              | '20aec3e9dcd5508b4295732f88af61ec'
-        'await'        | 'def go() { def r = o.thing.load().await(); r }\nprintln "ok"'                                                  | '14f01fdc9d2b2c431477eee662c3d0d5'
-        'secured'      | '@Secured([\'ROLE_X\'])\n' + K + ' Sx { def hi() { "x" } }\nprintln "ok"'                                      | '2df33e445ca458ea743bbab27c7f8ac4'
-        'trait'        | 'trait Tt { def hi() { "T" } }\n' + K + ' Ut implements Tt {}\nprintln new Ut().hi()'                          | '89e3bde9c4d0efb71e0b0c59757e6103'
-        'inherit'      | K + ' Pa { def hi() { "P" } }\n' + K + ' Ch extends Pa { def hi() { "C" + super.hi() } }\nprintln new Ch().hi()' | '4a595637b269cc097159bb216d86b88a'
-        'staticInit'   | K + ' Sc { static tag(x) { "T" + x }; static all = [a: tag(1)]; def go() { tag(2) } }\nprintln Sc.all.a'      | 'c3864412822a28ed4006693fea294c46'
-        'metaMethods'  | K + ' Mm { def alpha() {}; def watchB() {} }\nprintln new Mm().metaClass.methods.findAll { it.name.startsWith("watch") }.size()' | '216f2c3b26bf6f097b934f70c35f6512'
-        'dynProp'      | K + ' Dp { def foo = "F" }\ndef d = new Dp()\ndef n = "foo"\nprintln d."${n}"'                                 | '7306cfe21534839207bd0dd015f2f451'
-        'gsNative'     | K + ' Gn { @GsNative static String uid() {/* return "u" + Date.now(); */} }\nprintln Gn.uid()'                 | 'a903a51e7825243f643f6bf854ed28a0'
-        'operatorOv'   | K + ' Ov { def v = 1; def plus(x) { v + x } }\nprintln new Ov() + 2'                                          | '664a9919b3f03956c7ea05a4390f79cf'
-        'asyncAwait'   | 'def load() { def a = o.x.get().await()\n  def b = o.y.get().await()\n  a + b }\nprintln "ok"'                 | 'c5ae566c29e80eb8fa07bcf1809b8b3e'
+        'preamble'     | 'def x = 1'                                                                                                     | 'a29bab39f8e83fba825b8e8b5eeca2a3'
+        'readLines'    | 'println "a\\nb\\nc".readLines().size()'                                                                        | '6c36b63fd13d189dd281f85870574c67'
+        'eachLine'     | 'def s = ""\n"a\\nb".eachLine { l -> s += l }\nprintln s'                                                       | 'c19949e9bcf3d65a54ea3c5aa1af522b'
+        'replaceAll'   | 'println "a-b-c".replaceAll("-", "+")'                                                                          | '8f3b07b70b7faf1a380d282c3f37102a'
+        'replaceFirst' | 'println "aXbXc".replaceFirst("X", "-")'                                                                        | '7dbb63f82240a8302bfabe8d3f770bc2'
+        'matches'      | 'println "abc123".matches("[a-z]+[0-9]+")'                                                                      | 'dbe4da286160a58c1e5302ec2dfaff49'
+        'regexLiteral' | 'println ("a1b2" =~ /[0-9]/) ? "y" : "n"'                                                                       | '337fdc140328094f2532433654d3c91f'
+        'backslashStr' | 'println "path\\\\to\\\\file"'                                                                                  | 'c38cf1423202100f664b8d071a534575'
+        'dollarLiteral'| 'println "cost: \\$5 and `tick`"'                                                                               | '35c10f3b4a1558e04065bbf9592702e5'
+        'gstrNested'   | 'def m = [a: 1]\nprintln "v=${m.a} s=${"in" + "ner"}"'                                                          | '2244017d3a11e21ea8de9a9174c02952'
+        'tripleQuote'  | 'def s = """line1\nline2"""\nprintln s'                                                                         | 'aaa39c868b13922420543cef54e584c0'
+        'dateFormat'   | 'println new Date(0).format("yyyy-MM-dd\'T\'HH:mm")'                                                            | 'b75686d6c68f1593d1f2fbf73de021c9'
+        'dateParse'    | 'println Date.parse("yyyy-MM-dd", "2026-09-12")'                                                                | '19c63ccf244c6e4711ea2074825ae825'
+        'tokenize'     | 'println "a b  c".tokenize().join(",")'                                                                         | '1324b03083a0e3cd8719afddd9607eb3'
+        'padLeft'      | 'println "5".padLeft(3, "0")'                                                                                   | '2f90fdaab090b500fb96dcc84b972c25'
+        'setOps'       | 'def a = [1,2] as Set\nprintln (a + [3]).size() + "/" + (a - [1]).size()'                                       | '46c7a918180f61582f757a1235558f76'
+        'mapPlus'      | 'println ([a:1] + [b:2]).size()'                                                                                | '1a1c547b784af1a491857c2ebaadee3a'
+        'datePlus'     | 'println (new Date(0) + 1).getTime()'                                                                           | 'ce425a57903337e32257a6e653068b24'
+        'safeNav'      | 'def x = null\nprintln "" + x?.foo + "/" + x?.size()'                                                           | '8f82381dfbffd61cd65f4e3e2ecb1d82'
+        'spread'       | 'println [[a:1],[a:2]].a.join(",")'                                                                             | '7271e086b4e9381c85b8ba44c3c64f16'
+        'closureCurry' | 'def f = { a, b -> a + b }\nprintln f.curry(1)(2)'                                                              | '798c6c348ab7593c3836178e3f81ec7b'
+        'await'        | 'def go() { def r = o.thing.load().await(); r }\nprintln "ok"'                                                  | '46965b22ade8f426a918a2b0564d416d'
+        'secured'      | '@Secured([\'ROLE_X\'])\n' + K + ' Sx { def hi() { "x" } }\nprintln "ok"'                                      | 'ad35e90b71f8850faa58e347645e002a'
+        'trait'        | 'trait Tt { def hi() { "T" } }\n' + K + ' Ut implements Tt {}\nprintln new Ut().hi()'                          | '0f41bfb5ab67abd5cbaa4ba7646927ae'
+        'inherit'      | K + ' Pa { def hi() { "P" } }\n' + K + ' Ch extends Pa { def hi() { "C" + super.hi() } }\nprintln new Ch().hi()' | '989d390b1d33033ae5eaacaa118676ec'
+        'staticInit'   | K + ' Sc { static tag(x) { "T" + x }; static all = [a: tag(1)]; def go() { tag(2) } }\nprintln Sc.all.a'      | '4a5340fd5d539be4497d16b3d67aff46'
+        'metaMethods'  | K + ' Mm { def alpha() {}; def watchB() {} }\nprintln new Mm().metaClass.methods.findAll { it.name.startsWith("watch") }.size()' | 'dc9560c98a69baffe920f7be96962e15'
+        'dynProp'      | K + ' Dp { def foo = "F" }\ndef d = new Dp()\ndef n = "foo"\nprintln d."${n}"'                                 | '8b23eea7f86248547ba874f26f55ad1d'
+        'gsNative'     | K + ' Gn { @GsNative static String uid() {/* return "u" + Date.now(); */} }\nprintln Gn.uid()'                 | '4113db69fa85be1dc9c826fb5b796ecc'
+        'operatorOv'   | K + ' Ov { def v = 1; def plus(x) { v + x } }\nprintln new Ov() + 2'                                          | '8273812823b3e0c13a39114f7ff76a8c'
+        'asyncAwait'   | 'def load() { def a = o.x.get().await()\n  def b = o.y.get().await()\n  a + b }\nprintln "ok"'                 | '78f8c351752cf625495ad4f297a6f8cc'
     }
 
     def "a source map is produced, with the source inline"() {
@@ -113,8 +108,8 @@ class GroovyJsEmitterParitySpec extends Specification {
         def b = new GroovyJsEmitter('x')
 
         expect: 'the same source gives the same output from each, unaffected by the other'
-        md5(a.transpile('def x = 1').js) == '64395dde8639fa401802ad536ee58e7f'
-        md5(b.transpile('println "5".padLeft(3, "0")').js) == '30eb51c9ba66e98492fc53d0f5729e78'
-        md5(a.transpile('def x = 1').js) == '64395dde8639fa401802ad536ee58e7f'
+        md5(a.transpile('def x = 1').js) == 'a29bab39f8e83fba825b8e8b5eeca2a3'
+        md5(b.transpile('println "5".padLeft(3, "0")').js) == '2f90fdaab090b500fb96dcc84b972c25'
+        md5(a.transpile('def x = 1').js) == 'a29bab39f8e83fba825b8e8b5eeca2a3'
     }
 }

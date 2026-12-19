@@ -24,8 +24,8 @@ import spock.lang.Unroll
  * it showed up as {@code 'WeakReference' is not defined} on 40-odd cases. The block was stripped
  * when these were copied here, and there is no preprocessor on this side to put it back.
  *
- * 60 of the 84 pass, which is what the product records for this emitter, and ahead of the
- * GrooScript library's own 55. The remaining 24 are listed in {@link #KNOWN_GAPS} with what each
+ * 66 of the 84 pass, which is what the product records for this emitter, and ahead of the
+ * GrooScript library's own 55. The remaining 18 are listed in {@link #KNOWN_GAPS} with what each
  * one needs.
  */
 class GroovyJsUpstreamCorpusSpec extends Specification {
@@ -40,25 +40,19 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
         'gsTest_Misc/asts/advancedNative'   : '@GsNative method calling back into a normal method on the same instance',
         'gsTest_Misc/asts/native'           : '@GsNative bodies inferring a return value from the method name',
         'gsTest_Misc/asts/simpleNative'     : '@GsNative getter among ordinary getters',
-        'gsTest_Misc/doc/Beans'             : 'bean.@a -- direct field access bypassing the getter',
         'gsTest_Misc/doc/Metaprogramming'   : 'Class.metaClass.newProperty = { } on an instance metaClass',
-        'gsTest_Misc/doc/Operators'         : 'item.@value -- direct field access bypassing the getter',
         'gsTest_Misc/doc/Truth'             : 'new Object() is truthy in Groovy',
         'gsTest_Classes/AddCategories'      : 'use(Category) { } -- no category mechanism',
         'gsTest_Classes/AddingStuff'        : 'Class.metaClass.a = 5 / .static.c = { } -- runtime metaClass extension',
         'gsTest_Classes/Categories'         : 'use(Category) { } -- no category mechanism',
         'gsTest_Classes/DefaultMethodCall'  : 'obj() calling obj.call()',
-        'gsTest_Classes/Inner'              : 'an inner class reading the outer instance\'s fields',
         'gsTest_Classes/Mixins'             : 'Class.mixin OtherClass',
         'gsTest_Classes/Names'              : 'class.name carrying the package, and class.superclass.name',
-        'gsTest_Classes/PrimitiveArrays'    : 'new String[2] and Array.putAt',
         'gsTest_Classes/StartingDelegate'   : '@Delegate -- the delegate\'s methods are not forwarded',
-        'gsTest_Classes/StringBufferClass'  : 'StringBuffer',
         'gsTest_Root/TestFileConversion'    : 'java.io.File -- no browser equivalent, and none wanted',
         'gsTest_Traits/Native'              : '@GsNative inside a trait',
         'gsTest_Traits/PrivateFields'       : 'a private trait field colliding by name with a method',
         'gsTest_Traits/Runtime'             : 'obj as Trait -- runtime trait application',
-        'gsTest_Traits/UsingThis'           : 'this.method() from a trait, plus a spread call',
         'gsTest_Traits/WithTraits'          : 'obj.withTraits A, B',
         'gsTest_Traits/ObjectProperties'    : 'obj.properties listing trait-contributed properties',
     ]
@@ -81,12 +75,12 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
         KNOWN_GAPS.keySet().every { k -> cases.any { "${it.suite}/${it.name}" == k } }
     }
 
-    def "60 of the 84 upstream cases pass"() {
+    def "66 of the 84 upstream cases pass"() {
         when: 'the whole suite is run'
         def passed = cases.findAll { JsSandbox.transpileAndRun(it.src).success }
 
         then: 'the count is what the product records for this emitter, and ahead of GrooScript\'s own 55'
-        passed.size() == 60
+        passed.size() == 66
     }
 
     @Unroll

@@ -1,0 +1,85 @@
+package io.github.i3soft.grooves
+
+import spock.lang.Shared
+import spock.lang.Specification
+import spock.lang.Unroll
+
+/**
+ * The Groovy 5 language, checked against Groovy 5 itself.
+ *
+ * Every case in {@code groovy5-language.txt} is run twice -- by the Groovy this project is built
+ * with, and by the emitter's JavaScript -- and the {@code OUT:} lines must be the same. The cases
+ * walk the language by construct: catch and switch forms, labels, loops, assignment forms,
+ * operators, casts, GStrings, regex, closures and delegates, numbers, arrays, the collection GDK,
+ * exceptions, classes, interfaces, traits, enums, records and sealed types.
+ *
+ * {@link #KNOWN_GAPS} are the cases where the two still differ, each with the reason. They are
+ * asserted to STILL differ, so closing one fails here until its entry is deleted.
+ */
+class Groovy5LanguageSpec extends Specification {
+
+    static final Map<String, String> KNOWN_GAPS = [
+        gap_decimal_scale         : 'a BigDecimal keeps its scale (1.50, 3.30, 2.0); a JavaScript number does not',
+        gap_double_prints_fraction: 'a whole double prints as 4.0 in Groovy and 4 in JavaScript',
+        gap_exponent_literal      : '2e3 is the BigDecimal 2E+3 in Groovy and the number 2000 in JavaScript',
+        gap_string_in_string      : "'ell' in 'hello' is a substring test here; Groovy compares the whole string",
+        gap_string_equals_number  : "'1' == 1 is true here, as JavaScript's loose equality has it; false in Groovy",
+        gap_call_on_null          : 'a method call on null returns null here; Groovy throws NullPointerException',
+        gap_runtime_traits        : 'obj as Trait and obj.withTraits(Trait): a trait exists only inside the classes that implement it',
+    ]
+
+    @Shared
+    List<Map> cases = parse(Groovy5LanguageSpec.getResourceAsStream('/groovyjs/groovy5-language.txt').getText('UTF-8'))
+
+    /** {@code ### name} opens a case; the lines up to the next one are its source. */
+    static List<Map> parse(String text) {
+        text.split(/(?m)^### /).drop(1).collect { block ->
+            int nl = block.indexOf('\n')
+            [name: block.substring(0, nl).trim(), src: block.substring(nl + 1).trim()]
+        }
+    }
+
+    def "every known gap names a case"() {
+        expect:
+        KNOWN_GAPS.keySet().every { k -> cases.any { it.name == k } }
+    }
+
+    @Unroll
+    def "#name runs as it does in Groovy 5"() {
+        when:
+        def groovyRun = JsSandbox.runGroovy(c.src)
+
+        then: 'Groovy accepts the case and prints something, or it proves nothing'
+        groovyRun.success
+        JsSandbox.outLines(groovyRun.stdout)
+
+        when:
+        def jsRun = JsSandbox.transpileAndRun(c.src)
+
+        then:
+        jsRun.success
+        JsSandbox.outLines(jsRun.stdout) == JsSandbox.outLines(groovyRun.stdout)
+
+        where:
+        c << cases.findAll { !KNOWN_GAPS.containsKey(it.name) }
+        name = c.name
+    }
+
+    @Unroll
+    def "#name is a known gap: #reason"() {
+        when:
+        def groovyRun = JsSandbox.runGroovy(c.src)
+        def jsRun = JsSandbox.transpileAndRun(c.src)
+
+        then: 'Groovy runs it'
+        groovyRun.success
+
+        and: 'and the emitter still differs -- if this now matches, delete the KNOWN_GAPS entry'
+        !jsRun.success || JsSandbox.outLines(jsRun.stdout) != JsSandbox.outLines(groovyRun.stdout)
+
+        where:
+        c << cases.findAll { KNOWN_GAPS.containsKey(it.name) }
+        name = c.name
+        reason = KNOWN_GAPS[c.name]
+    }
+}
