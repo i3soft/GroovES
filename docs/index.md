@@ -14,6 +14,7 @@ Groovy → ES6+ JavaScript transpiler, one library: `io.github.i3soft:grooves`.
 - [[decision-groovy-deviations]]: where the output differs from Groovy on purpose
 - [[decision-static-compilation]]: the emitter is `@CompileStatic`, in methods small enough for the JIT
 - [[decision-runtime-in-a-resource]]: the `D$` runtime is `runtime.js`, not a string constant
+- [[decision-whole-number-operators]]: operators are runtime helpers, except between whole numbers
 
 Consumers: [[repo:DymicoV2_5/docs/decision-grooves-library.md]] (the Dymico platform builds GroovES
 as part of its own build and serves it to products as `o.groovyJs`);

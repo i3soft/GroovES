@@ -807,6 +807,55 @@ println "OUT: " + b.color + " " + b.size
 def s = sprintf('%s=%d', 'n', 4)
 println "OUT: " + s + " " + sprintf('%05.2f', 3.14159) + " " + String.format('%-4s|', 'ab')
 
+### whole_number_locals
+int a = 17
+long b = 5
+int c = a * b - a % b + 3
+println "OUT: " + c + ' ' + (a % b == 2) + ' ' + (a != b) + ' ' + (a - b * 4 < 0) + ' ' + (a >= b + 12)
+int t = 0
+for (int i = 0; i < 10; i++) { if (i % 3 == 0) t += i * 2 else t -= 1 }
+t *= 3
+t %= 7
+println "OUT: " + t
+### whole_number_local_scopes
+def whole() { int n = 4; n * 2 + 1 }
+def twice(n) { n + n }
+def text() { def n = 'x'; n + 1 }
+class Holder { def n = [1]; def add() { n + 2 }; int count() { int n = 3; n + 2 } }
+println "OUT: " + whole() + ' ' + twice('ab') + ' ' + twice(1.6) + ' ' + twice([1]) + ' ' + text()
+println "OUT: " + new Holder().add() + ' ' + new Holder().count()
+int k = 2
+def grow = { -> def half = k + 0.5; half + k }
+println "OUT: " + grow() + ' ' + [0.1, 0.2].collect { v -> v + k }
+for (int i = 0; i < 2; i++) { }
+def i = [1, 2]
+println "OUT: " + (i + 3) + ' ' + (k + 1)
+### decimal_arithmetic_rounding
+println "OUT: " + (0.1 + 0.2) + ' ' + (0.3 - 0.1) + ' ' + (1.1 * 3) + ' ' + (0.07 * 100 == 7) + ' ' + (4.35 * 100 == 435)
+println "OUT: " + (-0.1 - 0.2) + ' ' + (1.005 * 1000 == 1005) + ' ' + (123456.789 + 0.002) + ' ' + (0.000015 + 0.000001)
+def t = 0.0
+10.times { t += 0.1 }
+println "OUT: " + (t == 1.0) + ' ' + (2.5 % 0.75) + ' ' + (99999999.99 + 0.01 == 100000000)
+### unique_variants
+println "OUT: " + [3, 1, 3, 2, 1].unique() + ' ' + ['b', 'a', 'b'].unique() + ' ' + [1, 'a', 1, 'a', 2.5, 2.5, null, null].unique()
+println "OUT: " + ['apple', 'avocado', 'banana', 'blueberry', 'cherry'].unique { it[0] }
+println "OUT: " + [[k: 1, v: 'a'], [k: 2, v: 'b'], [k: 1, v: 'c']].unique { it.k }*.v
+println "OUT: " + [[1, 2], [1, 2], [2, 1]].unique() + ' ' + [5, -5, 3, -3].unique { x, y -> Math.abs(x) <=> Math.abs(y) }
+def src = [1, 1, 2]
+def copy = src.unique(false)
+println "OUT: " + src + ' ' + copy
+### prototype_method_binding
+class Shape { def name = 'shape'; def describe() { 'I am ' + name } }
+class Circle extends Shape { def r = 2; def area() { r * r * 3 } }
+def c1 = new Circle(), c2 = new Circle(name: 'second')
+def d = c2.&describe
+println "OUT: " + c1.describe() + ' ' + d() + ' ' + c1.area() + ' ' + [c1, c2].collect { it.describe() }
+### property_reads
+class Box { def w = 2; def h = 3; def getArea() { w * h }; boolean isBig() { w > 1 } }
+def b = new Box()
+def m = [w: 5, area: 'mapArea'].withDefault { k -> k + '?' }
+println "OUT: " + b.w + ' ' + b.area + ' ' + b.big + ' ' + m.w + ' ' + m.area + ' ' + m.other + ' ' + m.other
+println "OUT: " + [b, b]*.area + ' ' + [[w: 1], [h: 2]].w
 ### gap_decimal_scale
 println "OUT: " + 1.50 + " " + (1.10 + 2.20) + " " + 2.0 + " " + (1 + 1.0)
 

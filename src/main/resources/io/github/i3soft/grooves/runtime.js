@@ -28,7 +28,24 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     return a < b ? -1 : (a > b ? 1 : 0); }
   // Groovy's decimal literals are BigDecimal, so 0.1 + 0.2 is 0.3. A double keeps 15
   // significant digits exactly; rounding a fractional result to that drops the binary noise.
-  function fix(r){ return (r === Math.floor(r) || !isFinite(r)) ? r : +r.toPrecision(15); }
+  // Done in arithmetic: scale to a 15-digit integer, round, divide back by an exact power of
+  // ten. The scaled value is within 0.0625 of exact, so a fraction that close to the rounding
+  // point, and magnitudes outside 1e-7..1e15, take toPrecision instead. Same result either
+  // way; the string round trip costs four to ten times as much.
+  var P10 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+    1e16, 1e17, 1e18, 1e19, 1e20, 1e21];
+  function fix(r){ return (r === Math.floor(r) || r !== r) ? r : fixFraction(r); }   // small, so it inlines
+  function fixFraction(r){ var a = r < 0 ? -r : r;
+    if (a >= 1e15 || a < 1e-7) return isFinite(r) ? +r.toPrecision(15) : r;
+    var k = a < 1 ? (a < 1e-4 ? (a < 1e-6 ? 21 : a < 1e-5 ? 20 : 19) : (a < 1e-2 ? (a < 1e-3 ? 18 : 17) : (a < 1e-1 ? 16 : 15)))
+      : a < 1e4 ? (a < 1e2 ? (a < 10 ? 14 : 13) : (a < 1e3 ? 12 : 11))
+      : a < 1e8 ? (a < 1e6 ? (a < 1e5 ? 10 : 9) : (a < 1e7 ? 8 : 7))
+      : a < 1e12 ? (a < 1e10 ? (a < 1e9 ? 6 : 5) : (a < 1e11 ? 4 : 3))
+      : (a < 1e13 ? 2 : a < 1e14 ? 1 : 0);
+    var s = P10[k], p = a * s, n = Math.floor(p), f = p - n;
+    if (f > 0.43 && f < 0.57) return +r.toPrecision(15);
+    if (f >= 0.5) n++;
+    return r < 0 ? -(n / s) : n / s; }
   function isClass(f){ return typeof f === 'function' && /^class[\s{]/.test(Function.prototype.toString.call(f)); }
   function slice(a, n){ return Array.prototype.slice.call(a, n || 0); }
   // ---- Exceptions. Each Java exception name is a real JS class, built on first use, in
@@ -166,6 +183,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     if (typeof f === 'function') return f.apply(c, rest);
     var r = c.methodMissing(n, rest);
     return (r === undefined || r === null) ? c : r; }  // gs parity: proxies chain (.add(x).do())
+  var GETTERS = new Map();   // property name -> ['getName', 'isName']
   function gp(o,p){ if (o == null) return null;
     // Groovy IMPLICIT SPREAD: list.foo means list*.foo. A REAL List property still wins --
     // [1,2].size is 2, not [null,null] -- but a METHOD name does not ([[a:1]].keySet is
@@ -176,8 +194,12 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (o.$rg && (p === 'from' || p === 'to')) return o.length ? (p === 'from' ? o[0] : o[o.length - 1]) : o.$rg[p === 'from' ? 0 : 1];
       if (o.$m && (p === 'count')) return o.length;
       return o.map(function(_e){ return _e == null ? null : gp(_e, p); }); }
-    if (typeof o === 'object' && !isArr(o) && !isPlain(o) && typeof o.getProperty === 'function') return o.getProperty(p);
-    var v = o[p];
+    var obj = typeof o === 'object', v;
+    if (obj && isPlain(o)) {   // a map: the key, or its withDefault value
+      v = o[p]; if (v === undefined && o.$dflt && typeof p === 'string') { v = o.$dflt(p); o[p] = v; }
+      return v; }
+    if (obj && typeof o.getProperty === 'function') return o.getProperty(p);
+    v = o[p];
     if (typeof o === 'function') {   // a closure's own properties
       if (p === 'maximumNumberOfParameters') return o.$max !== undefined ? o.$max : o.length;
       if (p === 'parameterTypes') return new Array(o.length);
@@ -194,10 +216,13 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     // keeps working for the no-such-field cases it always handled (Date.time -> getTime(),
     // map.empty -> isEmpty()). Maps (isPlain) and arrays keep key/index semantics, and a
     // non-string key -- subscripts route here too -- can never name a getter.
-    if (typeof o === 'object' && !isArr(o) && !isPlain(o) && typeof p === 'string' && p.length > 0) {
-      var _gc = p.charAt(0).toUpperCase() + p.slice(1);
-      var _gg = o['get' + _gc]; if (typeof _gg === 'function') return _gg.call(o);
-      var _gi = o['is' + _gc]; if (typeof _gi === 'function') return _gi.call(o);
+    if (obj && typeof p === 'string' && p.length > 0) {
+      var _gn = GETTERS.get(p);
+      if (!_gn) { var _gc = p.charAt(0).toUpperCase() + p.slice(1);
+        if (GETTERS.size > 4096) GETTERS.clear();   // keys can be data, so the cache is bounded
+        GETTERS.set(p, _gn = ['get' + _gc, 'is' + _gc]); }
+      var _gg = o[_gn[0]]; if (typeof _gg === 'function') return _gg.call(o);
+      var _gi = o[_gn[1]]; if (typeof _gi === 'function') return _gi.call(o);
       if (v === undefined) {
         // Groovy resolves statics through instances (startupParams.staticField) -- but only
         // USER statics, never Function built-ins (length/name/prototype/...)
@@ -232,6 +257,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     groupBy:1, take:1, drop:1, add:1, addAll:1, putAll:1, remove:1, removeAll:1, clear:1, replaceAll:1,
     tokenize:1, padLeft:1, padRight:1, isNumber:1, toInteger:1, toFloat:1, toDouble:1,
     toBoolean:1, times:1, capitalize:1, uncapitalize:1, indexOf:1, lastIndexOf:1 };
+  var BOUND = new WeakMap();   // prototype -> [name, method, ...] for bindAll
   var D = {
     truthy: truthy, eq: eq, cmp: cmp, str: str, isPlain: isPlain,
     gp: gp,
@@ -834,13 +860,20 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       // grooscript methods are per-instance closures (self-bound); ES6 prototype methods
       // lose `this` when extracted (vue.init, register()'s methodsMap, Vue lifecycle hooks).
       // Bind every prototype method onto the instance at construction for gs parity.
-      for (var p = Object.getPrototypeOf(o); p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
-        Object.getOwnPropertyNames(p).forEach(function(n){
-          if (n === 'constructor' || n.indexOf('$gs') === 0 || Object.prototype.hasOwnProperty.call(o, n)) return;
-          var d = Object.getOwnPropertyDescriptor(p, n);
-          if (d && typeof d.value === 'function') o[n] = d.value.bind(o);
-        });
-      }
+      // The list is worked out once per class, at its first instance; emitted classes keep
+      // their methods in $gsBind, so for them it is empty.
+      var proto = Object.getPrototypeOf(o), list = BOUND.get(proto);
+      if (!list) { list = []; var got = {};
+        for (var p = proto; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+          Object.getOwnPropertyNames(p).forEach(function(n){
+            if (n === 'constructor' || n.indexOf('$gs') === 0 || got[n] === 1) return;
+            var d = Object.getOwnPropertyDescriptor(p, n);
+            if (d && typeof d.value === 'function') { got[n] = 1; list.push(n, d.value); }
+          });
+        }
+        BOUND.set(proto, list); }
+      for (var i = 0; i < list.length; i += 2) {
+        if (!Object.prototype.hasOwnProperty.call(o, list[i])) o[list[i]] = list[i + 1].bind(o); }
       return o; },
     // ('a'..'c') is a CHARACTER range in Groovy; comparing/incrementing the strings
     // directly yielded just ['a'] [v4m45].
@@ -1187,8 +1220,15 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     // Groovy List.unique() also mutates in place and returns the same list [v4m45].
     unique: function(c,f,g){ if (c == null) return c; var a = toArr(c), r = [], keep = true;
       if (typeof f === 'boolean') { keep = f; f = g; }   // unique(false) returns a copy
-      a.forEach(function(v){ var kv = (f && f.length < 2) ? f(v) : v;
-        if (!r.some(function(w){ return (f && f.length >= 2) ? f(w, v) === 0 : eq((f ? f(w) : w), kv); })) r.push(v); });
+      if (f && f.length >= 2) a.forEach(function(v){ if (!r.some(function(w){ return f(w, v) === 0; })) r.push(v); });
+      else { // keys that are all numbers or all strings are equal exactly when a Set says so;
+        // from the first other key on, every key is compared with eq
+        var ks = [], seen = new Set(), kt = null, bySet = true;
+        a.forEach(function(v){ var kv = f ? f(v) : v, t = typeof kv;
+          if (bySet && (t === 'string' || (t === 'number' && kv === kv)) && (kt === null || kt === t)) { kt = t;
+            if (seen.has(kv)) return; seen.add(kv); }
+          else { bySet = false; if (ks.some(function(w){ return eq(w, kv); })) return; }
+          ks.push(kv); r.push(v); }); }
       if (isArr(c) && keep) { c.length = 0; r.forEach(function(v){ c.push(v); }); return c; }
       return r; },
     first: function(c){ if (c == null) return null; if (own(c,'first')) return ownCall(c,'first',arguments); return toArr(c)[0]; },

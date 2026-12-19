@@ -101,6 +101,7 @@ class GroovyJsEmitter {
     private Set<String> _scriptNames           // script-level functions and binding variables
     private Set<String> _bindingNames = new HashSet<String>()   // the binding variables among them
     private Set<String> _objLocals = new HashSet<String>()   // locals declared holding an object or a string: ++ and -- call next() / previous()
+    private Map<String, Set> _intLocals = new HashMap<String, Set>()   // locals declared int/long/short/byte -> the scope (_curLocals) that declared them
     private List<String> _staticStars = []  // the types named by `import static T.*`
     private Map<String, String> _staticImports   // name -> the JavaScript it stands for
     private ClassNode _curRecord       // the record being emitted, when it is one
@@ -788,6 +789,26 @@ class GroovyJsEmitter {
         e instanceof ConstantExpression && ((ConstantExpression) e).value instanceof Number
     }
 
+    private static final Set<String> WHOLE_PRIMITIVES = ['int', 'long', 'short', 'byte'] as Set<String>
+    private static final Set<String> WHOLE_OPS = ['+', '-', '*', '%'] as Set<String>
+    private static final Set<String> WHOLE_COMPARE = ['==', '!=', '<', '>', '<=', '>='] as Set<String>
+
+    /**
+     * Certainly a whole number: an integer literal, a local declared with a primitive whole type
+     * in the function being emitted, or + - * % of two of those. JavaScript's own operators give
+     * the same answer for these as the runtime helpers, which exist for everything else an
+     * operand could be (decimals, strings, lists, dates, overloads).
+     */
+    private boolean isWhole(Expression e) {
+        if (e instanceof ConstantExpression) { def v = ((ConstantExpression) e).value; return v instanceof Integer || v instanceof Long }
+        if (e instanceof VariableExpression) { Set scope = _intLocals.get(((VariableExpression) e).name); return scope != null && scope.is(_curLocals) }
+        if (e instanceof BinaryExpression) {
+            def b = (BinaryExpression) e
+            return WHOLE_OPS.contains(b.operation.text) && isWhole(b.leftExpression) && isWhole(b.rightExpression)
+        }
+        false
+    }
+
     // Java classes Groovy code names directly; the runtime carries a small stand-in for each.
     private static final Set JAVA_SHIMS = ['Integer','Long','Short','Byte','Double','Float','Boolean','Character','BigDecimal',
         'BigInteger','System','Arrays','Collections','Objects','StringBuilder','StringBuffer','StringWriter','Closure'] as Set
@@ -936,6 +957,8 @@ class GroovyJsEmitter {
         def rhs = e.rightExpression
         if (rhs instanceof ConstructorCallExpression || (rhs instanceof ConstantExpression && ((ConstantExpression) rhs).value instanceof String)) _objLocals << name
         else _objLocals.remove(name)
+        if (_curLocals != null && left instanceof VariableExpression && WHOLE_PRIMITIVES.contains(((VariableExpression) left).originType.name)) _intLocals.put(name, _curLocals)
+        else _intLocals.remove(name)
         if (rhs instanceof EmptyExpression || rhs == null) return 'let ' + name
         return 'let ' + name + ' = ' + typedValue(left instanceof VariableExpression ? ((VariableExpression) left).originType : null, rhs)
     }
@@ -971,6 +994,7 @@ class GroovyJsEmitter {
         Expression r = e.rightExpression
         if (isIndex(e)) return emitSubscript(e, l, r)
         String op = e.operation.text
+        if ((WHOLE_OPS.contains(op) || WHOLE_COMPARE.contains(op)) && isWhole(l) && isWhole(r)) return '(' + emitExpr(l) + ' ' + op + ' ' + emitExpr(r) + ')'
         String helper = BINARY_HELPERS.get(op)
         if (helper != null) { String lj = emitExpr(l); return 'D$.' + helper + '(' + lj + ', ' + emitExpr(r) + ')' }
         if (op == '=') return emitAssign(l, r)
@@ -1070,6 +1094,9 @@ class GroovyJsEmitter {
             def rhs = helper ? "D\$.${helper}(D\$.gp(_o, ${sp2}), (${emitExpr(r)}))"
                              : "D\$.gp(_o, ${sp2}) ${op.substring(0, op.length() - 1)} (${emitExpr(r)})"
             return "((_o)=>{ if (_o == null) return null; var _v = ${rhs}; D\$.pset(_o, ${sp2}, _v); return _v; })(${emitExpr(((PropertyExpression) l).objectExpression)})".toString()
+        }
+        if (l instanceof VariableExpression && WHOLE_OPS.contains(op.substring(0, op.length() - 1)) && isWhole(l) && isWhole(r)) {
+            return emitVarTarget(l) + ' ' + op + ' ' + emitExpr(r)
         }
         if (helper && l instanceof VariableExpression) {
             def t = emitVarTarget(l)
