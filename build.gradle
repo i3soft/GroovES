@@ -26,6 +26,7 @@ dependencies {
 test {
     useJUnitPlatform()
     maxHeapSize = '1g'
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
 }
 
 // Maven Central through the Central Portal. Credentials and the signing key come from Gradle

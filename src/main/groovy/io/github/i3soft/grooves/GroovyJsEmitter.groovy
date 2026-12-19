@@ -288,7 +288,7 @@ class GroovyJsEmitter {
         def config = new CompilerConfiguration()
         config.disabledGlobalASTTransformations = NO_GRAB
         def cu = new CompilationUnit(config)
-        cu.addSource('dymicoScriptV4.groovy', src)
+        cu.addSource('script.groovy', src)
         cu.compile(Phases.CONVERSION)
         cu.ast.modules[0]
     }
@@ -2428,7 +2428,7 @@ var toJsArray = (typeof toJsArray !== 'undefined') ? toJsArray : function(x){ re
 
     private String buildSourceMap(String src) {
         try {
-            return SourceMapV3.generate(_mappings, 'dymicoScriptV4.groovy', src, 'dymicoScriptV4.js')
+            return SourceMapV3.generate(_mappings, 'script.groovy', src, 'script.js')
         } catch (Throwable t) {
             return null
         }
