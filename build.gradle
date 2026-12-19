@@ -1,0 +1,62 @@
+plugins {
+    id 'groovy'
+    id 'java-library'
+    id 'com.vanniktech.maven.publish' version '0.34.0'
+}
+
+repositories { mavenCentral() }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    api "org.apache.groovy:groovy:${groovyVersion}"
+    api "org.apache.groovy:groovy-json:${groovyVersion}"   // SourceMapV3 writes the map with JsonOutput
+
+    testImplementation platform('org.spockframework:spock-bom:2.4-groovy-5.0')
+    testImplementation 'org.spockframework:spock-core'
+    testImplementation 'io.roastedroot:quickjs4j:0.0.6'   // runs the emitted JavaScript in the specs, pure Java
+    testImplementation "org.apache.groovy:groovy-dateutil:${groovyVersion}"   // the GDK oracle runs Date methods in real Groovy
+    testRuntimeOnly 'org.apache.ivy:ivy:2.5.3'   // makes @Grab live, so GrabIsInertSpec can fail
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1g'
+}
+
+// Maven Central through the Central Portal. Credentials and the signing key come from Gradle
+// properties (mavenCentralUsername / mavenCentralPassword / signingInMemoryKey...), so a build
+// without them -- a developer machine, JitPack, Dymico's composite build -- still builds and can
+// publishToMavenLocal; only publishToMavenCentral needs them.
+mavenPublishing {
+    publishToMavenCentral()
+    if (findProperty('signingInMemoryKey')) signAllPublications()
+    coordinates(group.toString(), 'grooves', version.toString())
+    pom {
+        name = 'GroovES'
+        description = 'Groovy to modern JavaScript (ES6+) transpiler with its own small runtime and real source maps. Inspired by GrooScript.'
+        url = 'https://github.com/i3soft/GroovES'
+        licenses {
+            license {
+                name = 'The Apache License, Version 2.0'
+                url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+            }
+        }
+        developers {
+            developer {
+                id = 'i3soft'
+                name = 'i3soft'
+                url = 'https://github.com/i3soft'
+            }
+        }
+        scm {
+            url = 'https://github.com/i3soft/GroovES'
+            connection = 'scm:git:https://github.com/i3soft/GroovES.git'
+            developerConnection = 'scm:git:ssh://git@github.com/i3soft/GroovES.git'
+        }
+    }
+}
