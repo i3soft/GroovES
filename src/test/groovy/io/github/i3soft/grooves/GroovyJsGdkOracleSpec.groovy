@@ -69,10 +69,8 @@ class GroovyJsGdkOracleSpec extends Specification {
         l_countBy           : 'same key ordering',
         m_groupBy           : 'same key ordering',
         m_countBy           : 'same key ordering',
-        l_withIndex         : 'Groovy destructures each [value, index] pair into the closure\'s two parameters; here the pair arrives as the first argument',
         l_pop               : 'Groovy\'s List.pop takes from the HEAD (Stack semantics); JS Array.pop takes from the tail',
         l_push              : 'Groovy\'s List.push adds at the HEAD; JS Array.push adds at the tail',
-        s2_split_regex      : 'split() receives the regex as a plain string, so /[0-9]/ matches nothing and the input comes back whole -- an emitter GAP, not a choice',
         metaclass_hides_gs  : 'metaClass.methods lists the class\'s own methods only; Groovy also lists the inherited Object methods',
         prop_isser_wins     : 'a read of q.active prefers isActive() here; Groovy returns the field',
     ]
