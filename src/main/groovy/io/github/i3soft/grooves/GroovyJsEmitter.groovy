@@ -163,9 +163,13 @@ class GroovyJsEmitter {
             // on the implementor for instanceof.
             _allClassNames = (userClasses.collect { simpleClassName(it) } as Set)
             // `import static java.lang.Math.max` makes a bare max(...) mean Math.max(...).
+            // Not for org.grooscript: grooscript sources import toJsObj, toJavascript and toGroovy
+            // from its GrooScript class, which no page defines -- the runtime supplies those names
+            // as functions, so they stay bare calls.
             _staticImports = [:]
             modules.each { mod ->
                 mod.staticImports.each { String alias, ImportNode imp ->
+                    if (imp.type.name.startsWith('org.grooscript.')) return
                     _staticImports[alias] = typeRef(simpleTypeName(imp.type.nameWithoutPackage)) + '.' + imp.fieldName
                 }
             }
