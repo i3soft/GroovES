@@ -23,7 +23,7 @@ people.findAll { it.name.size() > 3 }.each { println it.greet() }
 
 ```groovy
 dependencies {
-    implementation 'io.github.i3soft:grooves:1.1.0'
+    implementation 'io.github.i3soft:grooves:1.1.2'
 }
 ```
 
