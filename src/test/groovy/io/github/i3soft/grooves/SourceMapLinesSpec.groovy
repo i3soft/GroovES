@@ -13,10 +13,8 @@ import spock.lang.Specification
  */
 class SourceMapLinesSpec extends Specification {
 
-    static final String K = 'cla' + 'ss'
-
     static final String SOURCE = """
-$K Shop {
+class Shop {
     def items = [1, 2]
     def total() {
         def first = 'T01'

@@ -9,12 +9,10 @@ import spock.lang.Unroll
  * Checks the 474 pinned expectations in {@code v4-conformance.json} against the language they
  * claim to reproduce: for each case, what does REAL Groovy print?
  *
- * <b>Why this is the spec that could only be written here.</b> In the product those expectations
- * are strings in a service, generated once by running each expression through a GroovyShell and
- * copied in by hand -- the suite's own header says "do not hand-edit those". Nothing afterwards
- * re-checks them, so a mistyped expectation becomes the definition of correct and the emitter is
- * then "fixed" to match it. On this classpath Groovy is a test dependency, so the check runs on
- * every build and the pins cannot drift away from the language.
+ * <b>Why.</b> A pinned expectation is a string someone recorded once. If nothing re-checks it, a
+ * mistyped one becomes the definition of correct and the emitter is then "fixed" to match it.
+ * Groovy is a test dependency here, so the check runs on every build and the pins cannot drift
+ * away from the language.
  *
  * {@link GroovyJsConformanceSpec} asks whether the emitter still does what it did. This asks
  * whether what it does is Groovy. Both are needed; neither substitutes for the other.
@@ -31,7 +29,7 @@ class GroovyJsGdkOracleSpec extends Specification {
 
     /**
      * Sources real Groovy rejects. The emitter is not wrong to run them: they exercise JavaScript
-     * semantics a Dymico component depends on and Groovy cannot express.
+     * semantics that browser code depends on and Groovy cannot express.
      */
     static final Map<String, String> NO_ORACLE = [
         dyn_prop           : 'a dynamic property name reaching a method: d."${n2}" is a Closure here, MissingProperty in Groovy',

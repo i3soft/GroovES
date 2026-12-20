@@ -3,7 +3,7 @@ package io.github.i3soft.grooves
 /**
  * A {@code .vue} file's three sections.
  *
- * A Vue-mode Asset Dynamo is one file in the shape Vue made familiar:
+ * One file in the shape Vue made familiar:
  *
  * <pre>
  *     &lt;template name="invoice-list"&gt; ... &lt;/template&gt;
@@ -11,9 +11,8 @@ package io.github.i3soft.grooves
  *     &lt;style scoped&gt; ... &lt;/style&gt;
  * </pre>
  *
- * The platform owns this parser so that the editor's save-time check and whatever bundles the
- * file (keystone's {@code ksConvert} today) read the file identically. It cuts sections; it does
- * not compile anything.
+ * One parser, so that an editor's save-time check and whatever bundles the file read it
+ * identically. It cuts sections; it does not compile anything.
  *
  * <b>A section tag counts only at the START OF A LINE.</b> The same words inside a comment or a
  * string -- "the &lt;style&gt; block applies to this component only" in a doc comment, say -- would
@@ -75,9 +74,8 @@ class VueFile {
      *
      * The consequence was silence, not an error: a bundler emits its registration guarded by
      * {@code if (typeof <cls> !== 'undefined')}, so with a wrong name the file transpiles, ships,
-     * registers nothing and reports nothing -- the component simply never appears. Measured on
-     * 2026-09-15, two of the three Vue-mode files in {@code vue-wrapper-v2} resolved to "for" and
-     * "declared" from their own doc comments.
+     * registers nothing and reports nothing -- the component simply never appears. Real files
+     * have resolved to "for" and "declared" from their own doc comments.
      *
      * Annotations and {@code abstract}/{@code final}/{@code static} modifiers are allowed before
      * the keyword, since a real declaration may carry them.

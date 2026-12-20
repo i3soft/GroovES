@@ -31,7 +31,7 @@ test {
 
 // Maven Central through the Central Portal. Credentials and the signing key come from Gradle
 // properties (mavenCentralUsername / mavenCentralPassword / signingInMemoryKey...), so a build
-// without them -- a developer machine, JitPack, Dymico's composite build -- still builds and can
+// without them -- a developer machine, JitPack, a composite build -- still builds and can
 // publishToMavenLocal; only publishToMavenCentral needs them.
 mavenPublishing {
     publishToMavenCentral()

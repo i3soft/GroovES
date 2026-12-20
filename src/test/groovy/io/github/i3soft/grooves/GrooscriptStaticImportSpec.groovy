@@ -10,15 +10,13 @@ import spock.lang.Specification
  */
 class GrooscriptStaticImportSpec extends Specification {
 
-    static final String K = 'cla' + 'ss'
-
     static final String SOURCE = """
 import static org.grooscript.GrooScript.toJavascript
 import static org.grooscript.GrooScript.toGroovy
 import static org.grooscript.GrooScript.toJsObj
 import static java.lang.Math.max
 
-$K App {
+class App {
     def data = [a: 1]
     def held
     App() { held = toJsObj(data) }
