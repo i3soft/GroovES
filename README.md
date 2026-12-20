@@ -8,7 +8,7 @@ to load in the browser.
 GroovES was inspired by [GrooScript](https://www.grooscript.org) by Jorge Franco, which proved
 Groovy could run in the browser. GroovES is a fresh emitter rather than a fork: it targets
 modern JavaScript, keeps Groovy maps as plain objects and lists as plain arrays, and ships no
-`gs.*` runtime. It is the transpiler behind the [Dymico](https://dymi.co) platform's Groovy Vue components.
+`gs.*` runtime.
 
 ```groovy
 class Greeter {
