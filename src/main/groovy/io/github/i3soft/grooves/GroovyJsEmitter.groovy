@@ -13,7 +13,7 @@ import groovy.transform.CompileDynamic
  * GroovyJsEmitter -- the GroovES Groovy-to-JavaScript emitter.
  *
  * ONE INSTANCE PER TRANSPILE. The emitter is a stateful walk over the AST ({@code _sb},
- * {@code _jsLine}, the per-class member sets ...), so a shared instance would have to serialise
+ * the per-class member sets ...), so a shared instance would have to serialise
  * every conversion. Construct one, call {@link #transpile} once, drop it. Caching belongs to the
  * caller (Dymico's {@code GroovyJsTranspilerService} keys on version + md5(source)).
  *
@@ -73,10 +73,9 @@ class GroovyJsEmitter {
 
     // ---- emit state (reset per transpile) ----
     private StringBuilder _sb
-    private int _jsLine
-    private int _jsCol
     private int _indentN
     private List<int[]> _mappings
+    private List<int[]> _marks      // [source line, source column] of each mark written into the text, by its number
     private List<String> _srcLines         // original source lines (for @GsNative verbatim extraction)
     private Set<String> _allClassNames
     private Map<String, ClassNode> _classNodesByName  // nameWithoutPackage -> real ClassNode (for hierarchy walks)
@@ -122,7 +121,7 @@ class GroovyJsEmitter {
             long __tEmit = System.currentTimeMillis()
             _sb = new StringBuilder()
             _srcLines = src.readLines()
-            _jsLine = 0; _jsCol = 0; _indentN = 0; _mappings = new ArrayList<int[]>()
+            _indentN = 0; _mappings = new ArrayList<int[]>(); _marks = new ArrayList<int[]>()
             _lineOffset = 0
             _swN = 0; _ovN = 0; _anonN = 0; _clDepth = 0; _clUsed = []; _pendingVars = []
             _curLocals = null; _curClassName = null; _curRecord = null
@@ -211,7 +210,7 @@ class GroovyJsEmitter {
                 }
             }
 
-            def js = _sb.toString()
+            def js = resolveMarks()
             long __tMap = System.currentTimeMillis()
             def map = buildSourceMap(src)
             long __tEnd = System.currentTimeMillis()
@@ -425,8 +424,6 @@ class GroovyJsEmitter {
 
     private void emitPreamble() {
         _sb.append(RUNTIME_D).append('\n')
-        _jsLine += RUNTIME_LINES
-        _jsCol = 0
     }
 
     /*
@@ -437,7 +434,6 @@ class GroovyJsEmitter {
      * and extractor vs comparator on sort/min/max/unique.
      */
     private static final String RUNTIME_D = loadRuntime()
-    private static final int RUNTIME_LINES = RUNTIME_D.count('\n') + 1
 
     /** The D$ runtime is plain JavaScript in runtime.js, read once per JVM. */
     private static String loadRuntime() {
@@ -2454,17 +2450,52 @@ class GroovyJsEmitter {
         }
     }
 
+    private static final char MARK = (char) 0xE000, MARK_END = (char) 0xE001
+
+    /**
+     * Notes that the text written next comes from this source position, by writing a numbered
+     * mark into the text itself. Where that text ends up is not known here: a closure or class
+     * body is built in a side buffer and placed later, inside an expression of any length. The
+     * mark travels with it, and {@link #resolveMarks} reads its place off the finished output.
+     */
     private void mapLine(int srcLine, int srcCol) {
-        // sourceMapService.generate expects [genLine, genCol, srcLine, srcCol] (single source, srcIndex=0).
-        if (srcLine > 0) _mappings.add([_jsLine, _jsCol, srcLine + _lineOffset - 1, Math.max(0, (srcCol == 0 ? 1 : srcCol) - 1)] as int[])
+        if (srcLine <= 0) return
+        _sb.append(MARK).append(_marks.size()).append(MARK_END)
+        _marks.add([srcLine + _lineOffset - 1, Math.max(0, (srcCol == 0 ? 1 : srcCol) - 1)] as int[])
+    }
+
+    /** The finished JavaScript without its marks, each one recorded as [genLine, genCol, srcLine, srcCol]. */
+    private String resolveMarks() {
+        int n = _sb.length()
+        def out = new StringBuilder(n)
+        int line = 0, lineStart = 0, removed = 0, from = 0   // lineStart counts in the output, marks taken out
+        for (int i = 0; i < n; i++) {
+            char c = _sb.charAt(i)
+            if (c == (char) '\n') { line++; lineStart = i + 1 - removed; continue }
+            if (c != MARK) continue
+            int j = i + 1, id = 0
+            while (j < n && j - i < 11 && Character.isDigit(_sb.charAt(j))) { id = id * 10 + (((int) _sb.charAt(j)) - 48); j++ }
+            if (j == i + 1 || j >= n || _sb.charAt(j) != MARK_END || id >= _marks.size()) continue   // not one of ours
+            int[] src = _marks.get(id)
+            int col = i - removed - lineStart
+            int[] last = _mappings.isEmpty() ? null : _mappings.get(_mappings.size() - 1)
+            // A block and its first statement start at the same place; the statement is the closer answer.
+            if (last != null && last[0] == line && last[1] == col) _mappings.remove(_mappings.size() - 1)
+            _mappings.add([line, col, src[0], src[1]] as int[])
+            out.append(_sb, from, i)
+            from = j + 1
+            removed += from - i
+            i = j
+        }
+        out.append(_sb, from, n).toString()
     }
 
     // =====================================================================
     // Low-level emit helpers
     // =====================================================================
 
-    private void w(String s) { _sb.append(s); _jsCol += s.length() }
-    private void wn() { _sb.append('\n'); _jsLine++; _jsCol = 0 }
+    private void w(String s) { _sb.append(s) }
+    private void wn() { _sb.append('\n') }
     private void line(String s) {
         if (!_pendingVars.isEmpty()) {
             def decl = 'var ' + _pendingVars.join(', ') + ';'
@@ -2473,18 +2504,18 @@ class GroovyJsEmitter {
         }
         w(indentStr()); w(s); wn()
     }
-    private void rawLine(String s) { _sb.append(s); _sb.append('\n'); _jsLine++; _jsCol = 0 }  // verbatim, no indent (for @GsNative JS)
+    private void rawLine(String s) { _sb.append(s); _sb.append('\n') }  // verbatim, no indent (for @GsNative JS)
     private static final String[] INDENTS = (0..40).collect { '  ' * it } as String[]
     private String indentStr() { _indentN < INDENTS.length ? INDENTS[_indentN] : '  ' * _indentN }
     // buffer swap for nested emission (closures)
-    private Object[] swapBuffer() {
-        Object[] saved = [_sb, _jsLine, _jsCol] as Object[]
+    private StringBuilder swapBuffer() {
+        def saved = _sb
         _sb = new StringBuilder()
         return saved
     }
-    private String restoreBuffer(Object[] saved) {
+    private String restoreBuffer(StringBuilder saved) {
         def inner = _sb.toString()
-        _sb = (StringBuilder) saved[0]; _jsLine = (int) saved[1]; _jsCol = (int) saved[2]
+        _sb = saved
         return inner
     }
 
