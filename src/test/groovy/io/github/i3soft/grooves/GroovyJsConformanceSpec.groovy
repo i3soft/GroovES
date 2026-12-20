@@ -9,8 +9,7 @@ import spock.lang.Unroll
  * The emitter's conformance suite: 474 cases whose emitted JavaScript must print exactly what the
  * case records, plus five gates that are about the SHAPE of the output rather than its result.
  *
- * The cases come from the product's {@code DymicoScript/dymicoV4TestService}, which is the suite
- * the emitter was developed against. They are pinned rather than oracled here because pinning is
+ * The cases are the suite the emitter was developed against. They are pinned rather than oracled here because pinning is
  * what makes a REGRESSION visible: an emitter change that alters any of these 474 strings has
  * changed observable behaviour and has to say so. Whether each pinned string is what Groovy itself
  * would print is a separate question, asked by {@link GroovyJsGdkOracleSpec}.

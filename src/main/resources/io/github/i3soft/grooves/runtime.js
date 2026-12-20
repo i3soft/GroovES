@@ -7,13 +7,13 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     if (typeof x === 'string') return x.length > 0; if (typeof x === 'number') return x !== 0;
     if (isPlain(x)) return Object.keys(x).length > 0;
     // An EMPTY collection is falsey in Groovy, and `as Set` / new HashSet() are real JS
-    // Sets, which are neither arrays nor plain objects -- so an empty one read TRUE [v4m58].
+    // Sets, which are neither arrays nor plain objects -- so an empty one read TRUE.
     if (typeof Set !== 'undefined' && (x instanceof Set || x instanceof Map)) return x.size > 0;
     if (typeof x === 'object' && typeof x.$gsBind === 'function' && typeof x.asBoolean === 'function') return !!x.asBoolean();
     return !!x; }
   function eq(a,b){ if (a === b) return true; if (a == null || b == null) return a == b;
     // A Set is UNORDERED, and JSON.stringify renders EVERY Set as {} -- so the structural
-    // branch below made ([1] as Set) == ([2] as Set) true. Compare membership [v4m58].
+    // branch below made ([1] as Set) == ([2] as Set) true. Compare membership.
     if (typeof Set !== 'undefined' && (a instanceof Set || b instanceof Set)) {
       if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
       var same = true; a.forEach(function(v){ if (same && !b.has(v)) same = false; }); return same; }
@@ -162,9 +162,9 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
   // spread, as Groovy does: [[1, 2], [3, 4]].each { a, b -> }. Any other element keeps
   // (value, index), which Groovy rejects and existing callers rely on.
   function call1(f, v, i){ return f.length >= 2 ? (isArr(v) && v.length === f.length ? f.apply(null, v) : f(v, i)) : f(v); }
-  // receivers with their OWN method (or Groovy methodMissing -- o-broker proxies!) win
+  // receivers with their OWN method (or Groovy methodMissing, as a proxy has) win
   function own(x, n){ if (x == null || isArr(x) || typeof x === 'string') return false;
-    if (typeof x[n] === 'function') return true;  // plain-object accessor (o.dcMessage -> {find,findAll,new...}) delegates to its real method, not GDK map-collection logic
+    if (typeof x[n] === 'function') return true;  // a plain object holding functions ({find, findAll, ...}) delegates to its real method, not GDK map-collection logic
     return !isPlain(x) && typeof x.methodMissing === 'function'; }
   // Built-ins every JS function carries. The static-through-instance fallback must skip
   // these: gs.map's minified ctor `q` has .length = 0 (arity), which made
@@ -174,7 +174,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
   // forward ALL original call args (D$ helper signatures are narrower than e.g.
   // forerunner's find(query, options, cb)); fall back to methodMissing dispatch
   // Groovy OPERATOR OVERLOADING: a class defining plus/minus/multiply/div/mod/leftShift/
-  // rightShift takes precedence over the built-in rule for that operator [v4m55].
+  // rightShift takes precedence over the built-in rule for that operator.
   // Deliberately NOT own(): own() also accepts methodMissing, which would turn `proxy + x`
   // into a remote `plus` call on the o broker. Maps and arrays keep their own semantics.
   function opOv(a, n){ return a != null && typeof a === 'object' && !isArr(a) && !isPlain(a) &&
@@ -188,7 +188,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     // Groovy IMPLICIT SPREAD: list.foo means list*.foo. A REAL List property still wins --
     // [1,2].size is 2, not [null,null] -- but a METHOD name does not ([[a:1]].keySet is
     // [null] in real Groovy). A missing key on an element yields null, so
-    // [[a:1],[b:2]].a is [1, null], and it chains: [[a:[b:1]]].a.b is [1] [v4m43].
+    // [[a:1],[b:2]].a is [1, null], and it chains: [[a:[b:1]]].a.b is [1].
     if (isArr(o)) { if (p === 'size') return o.length;
       var _av = o[p]; if (_av !== undefined) return _av;
       if (o.$rg && (p === 'from' || p === 'to')) return o.length ? (p === 'from' ? o[0] : o[o.length - 1]) : o.$rg[p === 'from' ? 0 : 1];
@@ -212,7 +212,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     // Groovy reads a property THROUGH ITS GETTER whenever one exists: o.foo IS o.getFoo() /
     // o.isFoo(), and a bare field read only when neither is defined. Preferring the field
     // and falling back to the getter only when it was undefined returned the RAW field for
-    // every class carrying both -- a silent wrong answer, never an error [v4m58]. It also
+    // every class carrying both -- a silent wrong answer, never an error. It also
     // keeps working for the no-such-field cases it always handled (Date.time -> getTime(),
     // map.empty -> isEmpty()). Maps (isPlain) and arrays keep key/index semantics, and a
     // non-string key -- subscripts route here too -- can never name a getter.
@@ -234,7 +234,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     return v; }
   // Every collection GDK helper funnels through here. JS Set/Map (Groovy HashSet/HashMap
   // ctors) MUST spread to elements -- the [c] fallback wrapped a whole Set so
-  // `topicsSet.sort().collect { it.toLowerCase() }` saw the SET as the element (v4m29).
+  // `topicsSet.sort().collect { it.toLowerCase() }` saw the SET as the element.
   function toArr(c){ if (c == null) return []; if (isArr(c)) return c; if (typeof c === 'string') return c.split('');
     if (c instanceof Set) return Array.from(c);
     if (c instanceof Map) { var r = []; c.forEach(function(v,k){ r.push({key: k, value: v}); }); return r; }
@@ -245,12 +245,12 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     if (isArr(x)) { if (x.$rg) return rangeStr(x.$rg); return '[' + x.map(str).join(', ') + ']'; }
     if (isPlain(x)) { var ks = Object.keys(x); if (!ks.length) return '[:]';
       return '[' + ks.map(function(k){ return k + ':' + str(x[k]); }).join(', ') + ']'; }
-    // Groovy prints a Set like a list; String(set) is the useless "[object Set]" [v4m58].
+    // Groovy prints a Set like a list; String(set) is the useless "[object Set]".
     if (typeof Set !== 'undefined' && x instanceof Set) return '[' + Array.from(x).map(str).join(', ') + ']';
     return String(x); }
   // Mirrors the emitter's GDK_ROUTED set. The emitter rewrites these to D$.<name> when it
   // can see the call site, but dynamic dispatch (notably list*.foo()) arrives at mc instead,
-  // so mc needs the same routing as a last resort before it gives up [v4m44].
+  // so mc needs the same routing as a last resort before it gives up.
   var GDKN = { each:1, eachWithIndex:1, collect:1, findAll:1, find:1, any:1, every:1, sum:1,
     inject:1, join:1, contains:1, containsKey:1, keySet:1, values:1, size:1, length:1, sort:1,
     unique:1, first:1, last:1, reverse:1, flatten:1, collectMany:1, min:1, max:1, count:1,
@@ -262,11 +262,11 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     truthy: truthy, eq: eq, cmp: cmp, str: str, isPlain: isPlain,
     gp: gp,
     sp: function(o,k){ if (o == null) return null; var v = gp(o,k); return v === undefined ? null : v; },
-    // `x.await()` receiver [v4m50]: o-broker call proxies (OObject/NestedO) carry an @GsNative
-    // await() that returns a Promise; a Promise (Promise.all([..]).await()) or plain value
-    // is awaited as-is. Checked on `await`, not `then` -- OObject has its own then().
+    // `x.await()` receiver: an object carrying its own await() that returns a Promise is asked
+    // for it; a Promise (Promise.all([..]).await()) or plain value is awaited as-is. Checked
+    // on `await`, not `then` -- such an object may have a then() of its own.
     aw: function(x){ if (x != null && typeof x.await === 'function') return x.await(); return x; },
-    // Groovy shallow clone (VueComponent.notify: `notifyParams.clone() << map`) [v4m28].
+    // Groovy shallow clone (`params.clone() << map`).
     // Own clone() wins (gs maps carry one); arrays slice; plain maps shallow-copy.
     clone: function(x){ if (x == null) return null;
       if (isArr(x)) return x.slice();
@@ -274,16 +274,14 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (x instanceof Date) return new Date(x.getTime());
       if (isPlain(x)) return Object.assign({}, x);
       return x; },
-    // Groovy String.capitalize/uncapitalize (no JS equivalent; DataViewer topic labels) [v4m29]
+    // Groovy String.capitalize/uncapitalize (no JS equivalent)
     capitalize: function(s){ if (s == null) return s; s = String(s);
       return s.length ? s.charAt(0).toUpperCase() + s.slice(1) : s; },
     uncapitalize: function(s){ if (s == null) return s; s = String(s);
       return s.length ? s.charAt(0).toLowerCase() + s.slice(1) : s; },
-    // Groovy GDK Date.format(pattern) -- java.text.SimpleDateFormat subset [v4m36].
-    // grooscript's gs.date() attached a format() to every date IT built; V4 emits a plain
-    // `new Date(...)`, so `date.format('dd/MM/yyyy HH:mm')` fell through mc to the throw.
-    // Coldwatch Admin breaker: CwNotificationsComponent.formatDate threw 249x and the whole
-    // notifications list rendered empty (Dashboard.formatDate too).
+    // Groovy GDK Date.format(pattern) -- java.text.SimpleDateFormat subset.
+    // grooscript's gs.date() attached a format() to every date IT built; GroovES emits a plain
+    // `new Date(...)`, so `date.format('dd/MM/yyyy HH:mm')` has to be answered here.
     // SimpleDateFormat tokens, NOT moment tokens -- moment objects carry their own .format()
     // and are taken by mc's own-method-first branch long before this fallback is reached.
     dfmt: function(d, p){ if (d == null) return null; if (p == null) return String(d);
@@ -320,8 +318,8 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       }
       return out; },
     // Groovy `+`: list+list concat / list+elem append / map+map merge / Set union;
-    // numbers & strings fall through to JS + (fast path first) [v4m29:
-    // `["all"] + topicsSet.sort()` string-coerced under raw JS +].
+    // numbers & strings fall through to JS + (fast path first):
+    // `["all"] + topicsSet.sort()` would string-coerce under raw JS +.
     plus: function(a,b){
       if (typeof a === 'number') return typeof b === 'number' ? fix(a + b) : (b === undefined ? a + 'null' : (typeof b === 'object' && b !== null ? a + str(b) : a + b));
       if (opOv(a,'plus')) return a.plus(b);
@@ -330,11 +328,10 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       // always rendered both correctly; it simply never saw them, because this line
       // concatenated first and handed str() a finished string. GString interpolation went
       // through str() directly and was right all along, so the two spellings disagreed:
-      // "v:${m}" was correct while "v:" + m was not [v4m42]. Found via the Company product,
-      // whose auth diagnostics log a map. Numbers/booleans/null keep the raw JS path so
+      // "v:${m}" was correct while "v:" + m was not. Numbers/booleans/null keep the raw JS path so
       // "a" + null stays "anull"; Dates and gs maps fall to str's String(x) tail unchanged.
       if (typeof a === 'string') return a + (b === undefined ? 'null' : ((b === null || typeof b !== 'object') ? b : str(b)));
-      // Groovy Date + int = plus N DAYS. Raw JS `+` string-concats a Date [v4m37].
+      // Groovy Date + int = plus N DAYS. Raw JS `+` string-concats a Date.
       if (a instanceof Date && typeof b === 'number') return new Date(a.getTime() + b * 86400000);
       if (isArr(a)) return a.concat(isArr(b) ? b : (b instanceof Set ? Array.from(b) : [b]));
       if (a instanceof Set) { var s = new Set(a);
@@ -343,16 +340,16 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         return s; }
       // Groovy Map + Map. Do NOT require isPlain on both sides: a socket-borne grooscript map
       // (gs.toGroovy is redefined by the bundle's own @GsNative, so server responses arrive as
-      // REAL gs maps even on a V4 page) and Vue's $attrs proxy are object-like but NOT plain,
+      // REAL gs maps even on a GroovES page) and Vue's $attrs proxy are object-like but NOT plain,
       // so they fell through to the `a + b` below and STRING-CONCATENATED to the 30-char
-      // "[object Object][object Object]". Coldwatch I3MenuButton: btnProps became that string,
+      // "[object Object][object Object]". Seen on a button component: btnProps became that string,
       // `<q-btn v-bind="btnProps"/>` spread its char indices AND grooscript's ENUMERABLE
       // String.prototype polyfills onto the <button>; `contains` was the one name already
       // present on the element so Vue set it as a PROPERTY, shadowing native Node.contains ->
-      // Quasar's ripple MutationObserver called button.contains(canvas) -> TypeError [v4m39].
+      // Quasar's ripple MutationObserver called button.contains(canvas) -> TypeError.
       if (a && typeof a === 'object' && b && typeof b === 'object') return Object.assign({}, a, b);
       return a + b; },
-    // Groovy `-` [v4m37]: Date-Date = whole DAYS (raw JS gave millis -- silently wrong),
+    // Groovy `-`: Date-Date = whole DAYS (raw JS gave millis -- silently wrong),
     // Date-int = minus N days, String-String removes the FIRST occurrence, List-List removes
     // elements, Map-Map drops keys. Numbers keep the raw fast path.
     minus: function(a,b){
@@ -364,16 +361,16 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (typeof a === 'string') return (b == null) ? a : a.replace(String(b), '');
       if (isArr(a)) { var rm = isArr(b) ? b : [b];
         return a.filter(function(v){ return !rm.some(function(w){ return eq(v,w); }); }); }
-      // Set difference [v4m58]. Without this a Set fell to the map-key branch below and came
+      // Set difference. Without this a Set fell to the map-key branch below and came
       // back a plain object.
       if (typeof Set !== 'undefined' && a instanceof Set) {
         var rm2 = (isArr(b) || b instanceof Set) ? toArr(b) : [b], s2 = new Set();
         a.forEach(function(v){ if (!rm2.some(function(w){ return eq(v,w); })) s2.add(v); }); return s2; }
-      // same non-plain-operand reasoning as plus() above [v4m39]
+      // same non-plain-operand reasoning as plus() above
       if (a && typeof a === 'object' && b && typeof b === 'object') { var r = {};
         Object.keys(a).forEach(function(k){ if (!(k in b)) r[k] = a[k]; }); return r; }
       return a - b; },
-    // Groovy `*` [v4m37]: String*int and List*int REPEAT (raw JS gave NaN). Numbers fast-path.
+    // Groovy `*`: String*int and List*int REPEAT (raw JS gave NaN). Numbers fast-path.
     multiply: function(a,b){
       if (typeof a === 'number' && typeof b === 'number') return fix(a * b);
       if (opOv(a,'multiply')) return a.multiply(b);
@@ -384,7 +381,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       return a * b; },
     // Groovy Date.parse(pattern, text) -- SimpleDateFormat subset, mirrors dfmt's tokens.
     // JS Date.parse IGNORES a 2nd arg and returns millis, so the static form was silently
-    // wrong before routing here [v4m37].
+    // wrong before routing here.
     dparse: function(p, s){ if (p == null || s == null) return null;
       var y = 1970, M = 0, d = 1, H = 0, mi = 0, se = 0;
       var i = 0, j = 0, ps = String(p), ss = String(s);
@@ -416,25 +413,25 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       }
       return new Date(y, M, d, H, mi, se); },
     // GDK methods Groovy puts on JS BUILT-INS. grooscript shipped these by returning AUGMENTED
-    // objects (gs.date() carried format()); V4 returns the bare built-in, so they live here and
+    // objects (gs.date() carried format()); GroovES returns the bare built-in, so they live here and
     // are reached from mc AFTER own-method/static/methodMissing -- a receiver with its own
-    // next()/format()/step() still wins. Returns undefined when it does not handle (n,o) [v4m37].
+    // next()/format()/step() still wins. Returns undefined when it does not handle (n,o).
     bgdk: function(o, n, a){
       var x = (a && a.length > 0) ? a[0] : undefined;
       var y = (a && a.length > 1) ? a[1] : undefined;
       var z = (a && a.length > 2) ? a[2] : undefined;
       if (n === 'length' && typeof o === 'string' && !(a && a.length)) return o.length;   // reached by list*.length()
-      // Cross-type GDK [v4m40]: Groovy puts compareTo/isEmpty on String/Number/Date/List/Map,
+      // Cross-type GDK: Groovy puts compareTo/isEmpty on String/Number/Date/List/Map,
       // but the JS built-ins have neither. Reached only AFTER own-method dispatch, so a
-      // receiver carrying its own compareTo still wins. Found by sweeping REAL product code
-      // for GDK names the runtime does not implement, not by guessing: UnitEventsTab sorts
-      // with a.startedAt.compareTo(b.startedAt), CordovaBrowser guards on opts.isEmpty().
+      // receiver carrying its own compareTo still wins. Found by sweeping real application code
+      // for GDK names the runtime does not implement, not by guessing: a sort with
+      // a.startedAt.compareTo(b.startedAt), a guard on opts.isEmpty().
       if (n === 'compareTo' && a && a.length === 1) {
         var ca = (o instanceof Date) ? o.getTime() : o, cb = (x instanceof Date) ? x.getTime() : x;
         if (ca == null || cb == null) return (ca == null && cb == null) ? 0 : (ca == null ? -1 : 1);
         return ca < cb ? -1 : (ca > cb ? 1 : 0); }
       // Groovy Object.with{ } -- works on every receiver, so it sits above the type
-      // branches. Very common idiom; it simply calls the closure with the receiver [v4m43].
+      // branches. Very common idiom; it simply calls the closure with the receiver.
       if ((n === 'with' || n === 'tap') && typeof x === 'function') {
         var pd = x.delegate, prs = x.resolveStrategy, wr; x.delegate = o; x.resolveStrategy = 1;
         try { wr = x(o); } finally { x.delegate = pd; x.resolveStrategy = prs; }
@@ -453,14 +450,13 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         if (n === 'split') return String(x).split(o);
         if (n === 'isCase') return D.isCase(o, x);
         return undefined; }
-      if (n === 'is') return o === x;                       // Groovy identity test [v4m45]
-      if (typeof o === 'function' && n === 'curry') {       // Closure.curry [v4m45]
+      if (n === 'is') return o === x;                       // Groovy identity test
+      if (typeof o === 'function' && n === 'curry') {       // Closure.curry
         var pre = a.slice();
         return function(){ return o.apply(null, pre.concat(Array.prototype.slice.call(arguments))); }; }
       // Groovy Object.equals(x) is VALUE equality, and JS objects/strings have no equals()
-      // at all, so own-method dispatch never intercepts it. Villas-and-Hotels' AngularService
-      // bootstrap does `metaClass.methods.find { it.name.equals('init') }` on every service
-      // init, so this threw on their core startup path [v4m47].
+      // at all, so own-method dispatch never intercepts it. Real code does
+      // `metaClass.methods.find { it.name.equals('init') }` on its startup path.
       if (n === 'equals' && a && a.length === 1) return D.eq(o, x);
       if (n === 'isEmpty' && (!a || a.length === 0)) {
         if (typeof o === 'string' || Array.isArray(o)) return o.length === 0;
@@ -483,9 +479,8 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (typeof o === 'number') {
         if (n === 'abs') return Math.abs(o);
         if (n === 'intdiv') return Math.trunc(o / x);
-        // Groovy Number.round() / round(decimals) [v4m41]. No call site in the Coldwatch or
-        // Company corpora (every .round( there is the JS static Math.round, which already
-        // works) -- added because it is part of the Groovy contract V4 claims to implement.
+        // Groovy Number.round() / round(decimals): part of the Groovy contract, where
+        // Math.round(x) is JavaScript's own static and already works.
         if (n === 'round') { if (x == null) return Math.round(o); var rf = Math.pow(10, x); return Math.round(o * rf) / rf; }
         if (n === 'power') return Math.pow(o, x);
         if (n === 'mod' || n === 'remainder') return fix(o % x);
@@ -517,7 +512,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
           return b === '' ? [] : b.split(/\r\n|\r|\n/); }
         if (n === 'multiply') return D.multiply(o, x);
         if (n === 'minus') return D.minus(o, x);
-        // [v4m43] Groovy String GDK missing from JS strings.
+        // Groovy String GDK missing from JS strings.
         if (n === 'isInteger') return /^[+-]?[0-9]+$/.test(o.trim());
         if (n === 'equalsIgnoreCase') return typeof x === 'string' && o.toLowerCase() === x.toLowerCase();
         if (n === 'replaceFirst') return o.replace(x instanceof RegExp ? x : new RegExp(x), y);
@@ -563,14 +558,14 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         return undefined;
       }
       if (Array.isArray(o)) {
-        // Groovy List.removeAt(i) MUTATES the list and returns the removed element [v4m40];
-        // JS Array has no such method. Real call site: AdminUnitDetailsComponent tag removal.
+        // Groovy List.removeAt(i) MUTATES the list and returns the removed element;
+        // JS Array has no such method.
         if (n === 'removeAt') { var rmv = o.splice(x, 1); return rmv.length ? rmv[0] : null; }
-        // ---- Collection GDK the JS Array simply does not have [v4m43]. Every one of these
+        // ---- Collection GDK the JS Array simply does not have. Every one of these
         // threw "No method X on Array" at runtime on code that transpiled clean. NOTE
-        // push/pop deliberately KEEP JS semantics -- see the guide; Groovy's push prepends
-        // and pop removes the FIRST element, and flipping them would silently reverse list
-        // order at the 58 existing push call sites in the Coldwatch bundle alone.
+        // push/pop deliberately KEEP JS semantics; Groovy's push prepends and pop removes the
+        // FIRST element, and flipping them would silently reverse list order in code written
+        // against the JavaScript behaviour.
         if (n === 'head') return o.length ? o[0] : null;
         if (n === 'tail') return o.slice(1);
         if (n === 'init') return o.slice(0, o.length - 1);
@@ -634,7 +629,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         return undefined;
       }
       // ---- Map GDK. A plain object has none of these as own methods, so dispatch reaches
-      // here safely; a gs map or any receiver carrying its own get/put still wins [v4m43].
+      // here safely; a gs map or any receiver carrying its own get/put still wins.
       if (isPlain(o)) {
         if (n === 'get') { var gv = o[x]; if (gv === undefined && y !== undefined) { o[x] = y; return y; }   // get(key, default) also stores it
           if (gv === undefined && o.$dflt) { gv = o[x] = o.$dflt(x); } return gv === undefined ? null : gv; }
@@ -695,7 +690,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       // Groovy Date.parse(pattern, text). `Date` is NOT a ClassExpression at CONVERSION phase,
       // so this arrives as D$.mc(Date,'parse',[...]) -- and JS Date.parse IS a real function,
       // so own-method-first below would take it and silently ignore the 2nd arg (-> NaN).
-      // Must be intercepted BEFORE that branch [v4m37].
+      // Must be intercepted BEFORE that branch.
       if (o === Date && n === 'parse' && a && a.length >= 2) return D.dparse(a[0], a[1]);
       if (o === String && a && a.length) {
         if (n === 'format') return D.fmt(a[0], a.slice(1));
@@ -705,16 +700,16 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       // them, but Groovy means something different. String.replace(a,b) replaces EVERY
       // occurrence (JS replaces only the first -- 'aXbXc'.replace('X','-') was silently
       // 'a-bXc'), and String.split(re,limit) keeps the remainder in the last field the way
-      // Java does (JS truncates -- 'a:b:c'.split(':',2) was ['a','b'], losing ':c') [v4m43].
+      // Java does (JS truncates -- 'a:b:c'.split(':',2) was ['a','b'], losing ':c').
       // Groovy closure.call(args) vs JS Function.prototype.call(thisArg, args): own-method
       // dispatch would hand arg 0 to `this` and leave the parameter undefined, so
-      // f.call(4) on { x -> x*2 } quietly returned NaN instead of 8 [v4m45].
+      // f.call(4) on { x -> x*2 } quietly returned NaN instead of 8.
       // Two INCOMPATIBLE idioms share this spelling. Groovy closure.call(x) passes x as an
       // ARGUMENT; JS Function.prototype.call(x) passes x as `this`, which is what the Vue
       // dynamic-this hook pattern relies on (hook.call(proxy), see dyn_this_hook). Arity
       // decides: a closure that declares no parameters cannot be meaning "pass an argument",
       // so a lone object argument binds `this`; anything else passes arguments, which fixes
-      // { x -> x*2 }.call(4) quietly returning NaN [v4m45/46].
+      // { x -> x*2 }.call(4) quietly returning NaN.
       if (typeof o === 'function' && (n === 'call' || n === 'doCall')) {
         if (o.length === 0 && a && a.length === 1 && a[0] !== null && typeof a[0] === 'object')
           return o.apply(a[0], []);
@@ -724,9 +719,9 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         // split(sep, limit) keeps the remainder in the LAST field the way Java does; plain
         // JS truncates and loses it ('a:b:c'.split(':',2) was ['a','b'], dropping ':c').
         // The separator stays LITERAL, deliberately: real Groovy treats it as a regex, but
-        // the shipped corpora call .split('.'), .split('|') and .split('?') expecting literal
+        // existing code calls .split('.'), .split('|') and .split('?') expecting literal
         // delimiters, and regex semantics would return garbage for all of them. Pass a real
-        // pattern (~/.../) when you want regex splitting [v4m43/45].
+        // pattern (~/.../) when you want regex splitting.
         // Groovy's split takes a REGEX and drops trailing empty fields. A string separator is
         // read as a regex only when it is written like one -- an escape, a character class, a
         // group, a quantified character or an alternation. Anything else ('.', '|', '. ') is
@@ -755,10 +750,10 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         return (r === undefined || r === null) ? o : r; }  // gs parity: proxies chain
       if (typeof o.getProperty === 'function') { var g = o.getProperty(n); if (typeof g === 'function') return g.apply(o, a); }
       if (n === 'clone' && (!a || a.length === 0)) return D.clone(o);  // dynamic-dispatch GDK clone
-      var bg = D.bgdk(o, n, a); if (bg !== undefined) return bg;   // GDK on JS built-ins [v4m36/37]
+      var bg = D.bgdk(o, n, a); if (bg !== undefined) return bg;   // GDK on JS built-ins
       if (GDKN[n] && typeof D[n] === 'function') return D[n].apply(null, [o].concat(a || []));
-      // Groovy bean accessors [v4m52]: every property also answers getFoo()/isFoo(), and
-      // setFoo(v) writes it. Groovy synthesises those; V4 emits a plain field, so
+      // Groovy bean accessors: every property also answers getFoo()/isFoo(), and
+      // setFoo(v) writes it. Groovy synthesises those; GroovES emits a plain field, so
       // `withBoolean.isData()` threw on code that transpiled clean. gp() already does the
       // reverse (o.foo -> o.getFoo()). Last resort: a real method of that name won above.
       if (!a || a.length === 0) {
@@ -771,7 +766,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         var spn = n.charAt(3).toLowerCase() + n.slice(4);
         if (o[spn] !== undefined) { o[spn] = a[0]; return null; }   // guarded: Groovy needs the property to exist
       }
-      // A JS Set reaches the collection GDK as an array [v4m52]: `new HashSet().toList()`
+      // A JS Set reaches the collection GDK as an array: `new HashSet().toList()`
       // threw. Mutators (add/delete) are native and were taken above, so only reads land here.
       if (typeof Set !== 'undefined' && o instanceof Set) { var sr = D.mc(Array.from(o), n, a);
         return (isArr(sr) && (n === 'intersect' || n === 'grep' || n === 'plus' || n === 'minus')) ? new Set(sr) : sr; }
@@ -804,13 +799,13 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       // argument is a single-method interface being called (Function.apply(x)).
       if (n === 'apply' && !isClass(o) && a.length === 1 && a[0] != null) return { v: o(a[0]) };
       return undefined; },
-    // Groovy subscript [v4m43]: NEGATIVE indices count from the end ('hello'[-1] is 'o',
+    // Groovy subscript: NEGATIVE indices count from the end ('hello'[-1] is 'o',
     // [1,2,3][-1] is 3) and an index LIST gathers ([1,2,3,4][[0,2]] is [1, 3]). Raw JS
     // c[-1] is undefined, so both were silently wrong rather than loud.
-    // `as List` coercion: a string explodes to characters, a Set/array copies [v4m43].
+    // `as List` coercion: a string explodes to characters, a Set/array copies.
     // String.format / sprintf subset: %s %d %f %x %% with - 0 width and .precision.
     // Covers the conversions that actually appear in app code; anything else is left as
-    // written rather than guessed at [v4m45].
+    // written rather than guessed at.
     fmt: function(f, args){ var i = 0;
       return String(f).replace(/%(-)?(0)?([0-9]+)?(?:\.([0-9]+))?([sdfxn%])/g,
         function(m, left, zero, width, prec, conv){
@@ -876,7 +871,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
         if (!Object.prototype.hasOwnProperty.call(o, list[i])) o[list[i]] = list[i + 1].bind(o); }
       return o; },
     // ('a'..'c') is a CHARACTER range in Groovy; comparing/incrementing the strings
-    // directly yielded just ['a'] [v4m45].
+    // directly yielded just ['a'].
     // The result is an array tagged as a range ($rg: from, to, open-left, open-right), which
     // is what lets it print as 1..4 and answer .from / .to.
     range: function(a,b,incl,exl){ var r = [], k;
@@ -1069,12 +1064,12 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (c instanceof RegExp || typeof c === 'function' || (typeof c === 'object' && !isPlain(c) && typeof c.isCase === 'function')) return D.isCase(c, x);
       if (typeof c === 'string') return c.indexOf(x) !== -1; if (isPlain(c)) return Object.prototype.hasOwnProperty.call(c,x);
       if (typeof c.contains === 'function') return c.contains(x); if (typeof c.has === 'function') return c.has(x); return false; },
-    // Trait/interface registry [v4m53]. Traits are copied into their implementors, so there is
+    // Trait/interface registry. Traits are copied into their implementors, so there is
     // no JS class to test with instanceof; the implementor records every name it satisfies.
     // Set as an own property of the constructor -- ES6 statics inherit down the class chain,
     // and a subclass that registers its own list has already had the parent's folded in.
     iface: function(C, names){ C.__ifaces = names; return C; },
-    // Groovy enum [v4m57]. Constants are objects on the class carrying name()/ordinal()/
+    // Groovy enum. Constants are objects on the class carrying name()/ordinal()/
     // toString(), plus values()/valueOf() on the class itself. Object.create(C.prototype)
     // keeps `Days.monday instanceof Days` true; $gsBind is invoked by hand because that
     // path bypasses the constructor that would normally install the instance closures.
@@ -1109,7 +1104,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       case 'Range': return isArr(x) && !!x.$rg;
       case 'Pattern': return x instanceof RegExp;
       case 'List': case 'ArrayList': case 'LinkedList': return isArr(x);
-      // A Set IS a Collection in Groovy, and `as Set` now yields a real JS Set [v4m58].
+      // A Set IS a Collection in Groovy, and `as Set` now yields a real JS Set.
       case 'Collection': case 'Iterable': return isArr(x) || (typeof Set !== 'undefined' && x instanceof Set);
       case 'Set': case 'HashSet': case 'LinkedHashSet': case 'TreeSet':
         return typeof Set !== 'undefined' && x instanceof Set;
@@ -1150,7 +1145,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (isPlain(c)) { var r = {}; entries(c).forEach(function(e){ if (f ? truthy(callE(f,e)) : truthy(e.value)) r[e.key] = e.value; }); return r; }
       return toArr(c).filter(function(v, i){ return p(v, i); }); },
     // 'a1b2'.find(/[0-9]/) is regex matching, not collection search -- a RegExp is not
-    // callable so the collection path threw 'not a function' [v4m43].
+    // callable so the collection path threw 'not a function'.
     find: function(c,f){ if (c == null) return null;
       if (!f && isArr(c) && c.$m) return c.length > 0;  // matcher.find()
       if (typeof c === 'string' && (f instanceof RegExp || typeof f === 'string')) {
@@ -1166,7 +1161,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       if (isPlain(c)) return entries(c).every(function(e){ return truthy(f ? callE(f,e) : e.value); });
       return toArr(c).every(function(v, i){ return truthy(f ? call1(f, v, i) : v); }); },
     // Groovy: [].sum() is null (NOT 0), and sum(initial) seeds the total -- the second
-    // argument is only a closure when it IS one, [1,2].sum(10) is 13 [v4m43].
+    // argument is only a closure when it IS one, [1,2].sum(10) is 13.
     sum: function(c,f){ if (c == null) return null; if (own(c,'sum')) return ownCall(c,'sum',arguments);
       var seed, fn = null;
       if (typeof f === 'function') fn = f; else if (f !== undefined) seed = f;
@@ -1175,7 +1170,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       var t = a.reduce(function(x,y){ return D.plus(x, y); });
       return seed !== undefined ? D.plus(seed, t) : t; },
     // Groovy inject has BOTH arities: inject(seed){a,b->} and inject{a,b->} (first element
-    // seeds it). The one-arg form arrived as init=closure, f=undefined -> 'not a function' [v4m43].
+    // seeds it). The one-arg form arrived as init=closure, f=undefined -> 'not a function'.
     inject: function(c,init,f){ if (c == null) return init;
       if (f === undefined && typeof init === 'function') {
         var a0 = toArr(c); if (!a0.length) return null;
@@ -1194,14 +1189,14 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     keySet: function(m){ if (m == null) return []; if (own(m,'keySet')) return ownCall(m,'keySet',arguments); return Object.keys(m); },
     values: function(m){ if (m == null) return []; if (own(m,'values')) return ownCall(m,'values',arguments);
       if (isArr(m)) return m; return Object.keys(m).map(function(k){ return m[k]; }); },
-    // Sorting a MAP yields a MAP in key order (or closure order), not a list of entries [v4m43].
+    // Sorting a MAP yields a MAP in key order (or closure order), not a list of entries.
     sort: function(c,f,g){ if (c == null) return c; if (own(c,'sort')) return ownCall(c,'sort',arguments);
       // sort(false) { } and sort(false, comparator): the flag says "leave the receiver alone"
       if (typeof f === 'boolean' && typeof g === 'function' && isArr(c)) { var cp = f ? c : c.slice();
         if (g.length >= 2) cp.sort(g); else cp.sort(function(x,y){ return cmp(g(x), g(y)); }); return cp; }
       // Groovy List.sort() sorts IN PLACE and returns the SAME list; only sort(false)
       // returns a copy. Returning a copy meant `l.sort(); use(l)` silently used the
-      // UNSORTED list -- a wrong answer, not an error [v4m45].
+      // UNSORTED list -- a wrong answer, not an error.
       if (isArr(c)) {
         var mutate = (f !== false), fn2 = (typeof f === 'function') ? f : null;
         var target = mutate ? c : c.slice();
@@ -1217,7 +1212,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       var a = toArr(c).slice(); if (!f) return a.sort(cmp);
       if (f.length >= 2) return a.sort(f);
       return a.sort(function(x,y){ return cmp(f(x), f(y)); }); },
-    // Groovy List.unique() also mutates in place and returns the same list [v4m45].
+    // Groovy List.unique() also mutates in place and returns the same list.
     unique: function(c,f,g){ if (c == null) return c; var a = toArr(c), r = [], keep = true;
       if (typeof f === 'boolean') { keep = f; f = g; }   // unique(false) returns a copy
       if (f && f.length >= 2) a.forEach(function(v){ if (!r.some(function(w){ return f(w, v) === 0; })) r.push(v); });
@@ -1260,7 +1255,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       return typeof c.lastIndexOf === 'function' ? c.lastIndexOf(x) : -1; },
     // groupBy over a MAP groups its ENTRIES and yields sub-MAPS, not a list of entry
     // objects; the closure takes (k,v). Previously the map case fell through the list path
-    // and produced a single NaN key [v4m43].
+    // and produced a single NaN key.
     groupBy: function(c,f){ var r = {}; if (c == null) return r;
       if (isPlain(c)) { entries(c).forEach(function(e){ var k = str(callE(f,e));
         (r[k] = r[k] || {})[e.key] = e.value; }); return r; }
@@ -1272,7 +1267,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
     remove: function(c,x){ if (c == null) return null; if (own(c,'remove')) return ownCall(c,'remove',arguments);
       if (isArr(c)) { if (typeof x === 'number') return c.splice(x,1)[0];
         var i = c.findIndex(function(v){ return eq(v,x); }); if (i >= 0) { c.splice(i,1); return true; } return false; }
-      if (typeof Set !== 'undefined' && c instanceof Set) return c.delete(x);   // Set has delete, not remove [v4m58]
+      if (typeof Set !== 'undefined' && c instanceof Set) return c.delete(x);   // Set has delete, not remove
       if (isPlain(c)) { var old = c[x]; delete c[x]; return old; } return null; },
     add: function(c,x,y){ if (c == null) return false; if (own(c,'add')) return ownCall(c,'add',arguments);
       if (isArr(c)) { if (arguments.length >= 3) c.splice(x, 0, y); else c.push(x); return true; } return false; },
@@ -1289,7 +1284,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
       var rx = (re instanceof RegExp) ? new RegExp(re.source, 'g') : new RegExp(re, 'g');
       return String(s).replace(rx, rep); },
     // Groovy tokenize(delims) treats the argument as a SET OF CHARACTERS: 'a,b;c'
-    // .tokenize(',;') is [a, b, c]. Splitting on the whole string returned one token [v4m45].
+    // .tokenize(',;') is [a, b, c]. Splitting on the whole string returned one token.
     // Empty tokens are dropped, as in Groovy.
     tokenize: function(s,d){ if (s == null) return [];
       var t = String(s);
@@ -1321,7 +1316,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 2) ? D$ : (function(){
   };
   return D;
 })();
-// grooscript-runtime globals some app code calls bare. Under V4, Groovy maps/lists ARE
+// grooscript-runtime globals some app code calls bare. Here, Groovy maps/lists ARE
 // plain JS values, so the gs conversion helpers become identity functions when absent.
 var _self;   // lexical-owner fallback for closures emitted outside a class context
 var toJsObj = (typeof toJsObj !== 'undefined') ? toJsObj : function(x){ return x; };

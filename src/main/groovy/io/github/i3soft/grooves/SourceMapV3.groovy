@@ -10,9 +10,6 @@ import groovy.transform.CompileStatic
  * it writes. This turns them into the standard base64-VLQ {@code mappings} string, one segment
  * per quadruple, with the source's text carried inline in {@code sourcesContent} so the browser
  * needs no second request to show Groovy in the debugger.
- *
- * The product-side emitters delegated this to a {@code sourceMapService} that keystone never
- * carried, so their maps were silently null. This is the same contract, in the platform.
  */
 @CompileStatic
 class SourceMapV3 {

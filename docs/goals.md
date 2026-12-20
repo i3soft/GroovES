@@ -1,6 +1,6 @@
 ---
 type: goals
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Goals
@@ -12,6 +12,9 @@ updated: 2026-12-19
   in the spec that pins it, and closing one fails that spec on purpose.
 - **Safe on untrusted input.** Transpiling parses only; it never resolves dependencies or runs
   the source ([[decision-grab-is-inert]]).
+- **Standalone.** The library depends on Groovy and nothing else, and its code, comments and
+  tests name no application that uses it. `runtime.js` is copied into every output, so its
+  comments are public wherever that output is served.
 
 Not goals: full static typing semantics, the Java standard library in JavaScript, or source
 compatibility with GrooScript's `gs.*` runtime.

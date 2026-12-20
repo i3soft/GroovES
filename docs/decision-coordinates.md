@@ -16,4 +16,4 @@ Publishing goes through the `com.vanniktech.maven.publish` plugin to the Central
 credentials (`mavenCentralUsername`, `mavenCentralPassword`) and the signing key
 (`signingInMemoryKey`, `signingInMemoryKeyPassword`) are Gradle properties supplied by the
 publishing job, never committed. Without them the build still builds and `publishToMavenLocal`
-works, which is all JitPack and Dymico's composite build need.
+works, which is all JitPack and a composite build need.

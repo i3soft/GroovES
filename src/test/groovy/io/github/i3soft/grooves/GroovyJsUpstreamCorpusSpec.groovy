@@ -11,21 +11,13 @@ import spock.lang.Unroll
  *
  * <b>Why these and not more of the same.</b> Every other suite here was written alongside the
  * emitter, so it covers what the emitter was built to do. This one was written against a different
- * transpiler years earlier, and it is the only thing in the platform that exercises traits, enums,
- * operator overloading, varargs, inner classes and categories at all. When it was first run against
- * the product emitter it found two cases that emitted INVALID JavaScript -- {@code -(-5)} became
+ * transpiler years earlier, and it exercises traits, enums, operator overloading, varargs, inner
+ * classes and categories harder than anything written here. When it was first run against
+ * this emitter it found two cases that emitted INVALID JavaScript -- {@code -(-5)} became
  * {@code (--5)}, and {@code this.metaClass = mc} became an assignment to a call -- and a single
  * SyntaxError takes down the whole bundle, not just the statement that caused it.
  *
- * <b>The sources are unmangled.</b> In Dymico these live in Service files, and the Service
- * preprocessor rewrites a literal {@code class X} inside a string, injecting broker boilerplate
- * ({@code WeakReference _oRef}, {@code ConfigWrapperService.wrapWithTransactionWrap}) and redirecting
- * {@code println} to the logger. Transpiling that measures the preprocessor, not the emitter --
- * it showed up as {@code 'WeakReference' is not defined} on 40-odd cases. The block was stripped
- * when these were copied here, and there is no preprocessor on this side to put it back.
- *
- * 66 of the 84 pass, which is what the product records for this emitter, and ahead of the
- * GrooScript library's own 55. The remaining 18 are listed in {@link #KNOWN_GAPS} with what each
+ * 66 of the 84 pass, ahead of the GrooScript library's own 55. The remaining 18 are listed in {@link #KNOWN_GAPS} with what each
  * one needs.
  */
 class GroovyJsUpstreamCorpusSpec extends Specification {
@@ -61,15 +53,11 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
     List<Map> cases = new JsonSlurper().parse(
         GroovyJsUpstreamCorpusSpec.getResourceAsStream('/groovyjs/gs-upstream.json'), 'UTF-8') as List<Map>
 
-    def "the upstream resource is intact, and carries none of Dymico's preprocessor boilerplate"() {
+    def "the upstream resource is intact"() {
         expect:
         cases.size() == 84
         cases.countBy { it.suite } == [
             gsTest_Misc: 14, gsTest_Classes: 20, gsTest_Root: 24, gsTest_Traits: 18, gsTest_Advanced1: 8]
-
-        and: 'the injected broker block is gone -- if it comes back, every case measures the wrong thing'
-        cases.every { !it.src.contains('_oRef') }
-        cases.every { !it.src.contains('wrapWithTransactionWrap') }
 
         and: 'every listed gap names a case that exists'
         KNOWN_GAPS.keySet().every { k -> cases.any { "${it.suite}/${it.name}" == k } }
@@ -79,7 +67,7 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
         when: 'the whole suite is run'
         def passed = cases.findAll { JsSandbox.transpileAndRun(it.src).success }
 
-        then: 'the count is what the product records for this emitter, and ahead of GrooScript\'s own 55'
+        then: 'ahead of GrooScript\'s own 55'
         passed.size() == 66
     }
 

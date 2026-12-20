@@ -15,38 +15,36 @@ import groovy.transform.CompileDynamic
  * ONE INSTANCE PER TRANSPILE. The emitter is a stateful walk over the AST ({@code _sb},
  * the per-class member sets ...), so a shared instance would have to serialise
  * every conversion. Construct one, call {@link #transpile} once, drop it. Caching belongs to the
- * caller (Dymico's {@code GroovyJsTranspilerService} keys on version + md5(source)).
+ * caller (a key of version + md5(source) is enough).
  *
- * LINEAGE. Inspired by GrooScript (https://www.grooscript.org); written as the "V4" emitter of
- * Dymico's DymicoScript and run in the Dymico platform before it became GroovES.
+ * LINEAGE. Inspired by GrooScript (https://www.grooscript.org).
  * {@code GroovyJsEmitterParitySpec} holds recorded output hashes and fails if the emitter drifts.
  *
  * Emits modern JS (class/arrow/let/const/template-literals) with its OWN runtime `D$`
  * (no grooscript gs.* dependency) and a real line+column source map.
  *
- * ARCHITECTURE (v4m2): Groovy is dynamically typed -- at CONVERSION phase the receiver of
+ * ARCHITECTURE: Groovy is dynamically typed -- at CONVERSION phase the receiver of
  * `x.each{}` is unknown (List? Map? String? user class?). So GDK collection/string methods
  * are NOT emitted as native JS calls; they route through D$ dispatch helpers:
  *   own-method-first (moment/Set/user classes keep their methods) -> Array -> String ->
  *   plain-object(Map), with Groovy-truth predicates and closure-arity handling
  *   ({k,v ->} on maps, 1-param sort extractors vs 2-param comparators).
- * Reflection needed by VueComponent.register(): D$.metaClass(obj).methods walks the ES6
+ * Reflection (a component registering its own methods): D$.metaClass(obj).methods walks the ES6
  * prototype chain (class methods are non-enumerable); getClass() -> D$.cls(obj); dynamic
  * property access this."${name}" -> obj[name].
  *
  * TARGET RUNTIME: Cordova native WebViews -- iOS deployment-target 13.0, Android minSdk 26.
- * iOS 13.0-13.3 lacks optional chaining, so V4 emits NO `?.`/`??` (D$.sp + IIFE guards),
+ * iOS 13.0-13.3 lacks optional chaining, so the output holds NO `?.`/`??` (D$.sp + IIFE guards),
  * and avoids ES2021+ (e.g. native String.replaceAll).
  *
- * Groovy scope: 3.0 syntax (platform is Groovy 3.0.25); Groovy 4.0 is a platform-parser
- * blocker (feature request filed). @GsNative bodies are emitted verbatim from their block
+ * @GsNative bodies are emitted verbatim from their block
  * comment. Superclass members resolve by NAME against the bundle's ClassNodes (CONVERSION-
  * phase superclass refs are unresolved stubs).
  *
  * GDK ON JS BUILT-INS: grooscript shipped Groovy behaviour by building augmented objects
- * (gs.date() carried a format()); V4 emits the PLAIN JS built-in, so any GDK method Groovy
+ * (gs.date() carried a format()); GroovES emits the PLAIN JS built-in, so any GDK method Groovy
  * puts on Date/String/Number has to live in D$ or mc throws "No method X on Y".
- * D$.dfmt (Date.format, v4m36) is the pattern to copy when the next one turns up.
+ * D$.dfmt (Date.format) is the pattern to copy when the next one turns up.
  */
 @CompileStatic
 class GroovyJsEmitter {
@@ -140,7 +138,7 @@ class GroovyJsEmitter {
             }
 
             // @Secured gating: with a role set supplied, classes requiring roles the user
-            // lacks are excluded (TODO in transmission/convert: "check the Secured for the class")
+            // lacks are excluded
             def excluded = [] as Set
             if (roles != null) {
                 userClasses = userClasses.findAll { cn ->
@@ -155,7 +153,7 @@ class GroovyJsEmitter {
             emitPreamble()
 
             // User classes -- declared first (ES6 classes are not hoisted).
-            // Traits and interfaces are NOT emitted as JS classes [v4m53]: a trait's members are
+            // Traits and interfaces are NOT emitted as JS classes: a trait's members are
             // COPIED into every implementing class (Groovy's own model -- the class's own
             // declaration always wins), and an interface has no bodies at all. Both stay in
             // _classNodesByName so member resolution still sees them, and both are registered
@@ -194,7 +192,7 @@ class GroovyJsEmitter {
 
             // Script-binding variables: a bare `x = ...` at script level (no def) lives in
             // Groovy's Binding. Declare each once, so strict-mode engines accept the write and
-            // class bodies reading it through D$.fs find a real global [v4m50].
+            // class bodies reading it through D$.fs find a real global.
             if (bound) line('var ' + bound.join(', ') + ';')
 
             // Script body statements
@@ -270,7 +268,7 @@ class GroovyJsEmitter {
 
     /**
      * True if this function body calls `.await()` in ITS OWN scope -- nested closures are
-     * their own async boundary, so they are not descended into [v4m50].
+     * their own async boundary, so they are not descended into.
      */
     private boolean hasAwait(ASTNode node) {
         if (node == null) return false
@@ -337,13 +335,13 @@ class GroovyJsEmitter {
     /**
      * Parse the bundle, one unit per SOURCE FILE when the caller supplies them.
      *
-     * Groovy's parse is superlinear in source size: the TBW bundle costs 6332ms as one
+     * Groovy's parse is superlinear in source size: one application's bundle costs 6332ms as one
      * 862 KB unit, 3270ms as its 88 files parsed one after another, and 1562ms across 8
      * threads. The files are independent at CONVERSION phase -- nothing resolves across
      * them, because superclasses and members are matched by NAME against the bundle's
      * ClassNodes -- so they parse in parallel and the emitted JS is unchanged.
      *
-     * Each module records the bundle line its own line 1 sits on: assembleV4Parts joins as
+     * Each module records the bundle line its own line 1 sits on: the caller joins the parts as
      * '\n' + part + '\n', so part i starts two lines after part i-1 ends.
      */
     @CompileDynamic
@@ -499,7 +497,7 @@ class GroovyJsEmitter {
         } else if (st instanceof AssertStatement) {
             // Name the SOURCE line. Groovy prints the whole power-assert tree; a bare
             // "Assertion failed" out of a 40-assert file names nothing, and the JS line
-            // number does not survive the test runner's wrapper [v4m52].
+            // number does not survive the test runner's wrapper.
             def msg = st.messageExpression
             boolean hasMsg = msg != null && !(msg instanceof ConstantExpression && ((ConstantExpression) msg).value == null)
             line('if (!D$.truthy(' + emitExpr(st.booleanExpression.expression) + ')) throw D$.fail(' +
@@ -556,7 +554,7 @@ class GroovyJsEmitter {
             _curLocals << v
             if (idx) _curLocals << idx
             // for-in var must be `let`: Groovy allows reassigning the loop variable
-            // in the body (e.g. `for (d in id) { d = +d }` in RootComponent.ruleValidRsaId);
+            // in the body (e.g. `for (d in id) { d = +d }`);
             // a `const` loop var throws "Assignment to constant variable" at runtime.
             if (idx) line(label + "for (let [${idx}, ${v}] of D\$.iter(${emitExpr(coll)}).entries()) {".toString())
             else line(label + "for (let ${v} of D\$.iter(${emitExpr(coll)})) {".toString())
@@ -746,7 +744,7 @@ class GroovyJsEmitter {
         if (e instanceof CastExpression) return emitCast(e)
         // Parenthesise the OPERAND. `-(-5)` emitted `(--5)`, which JS reads as the
         // decrement operator -> SyntaxError -- and one SyntaxError anywhere takes the
-        // WHOLE bundle down, not just its own statement [v4m52]. A number literal negates
+        // WHOLE bundle down, not just its own statement. A number literal negates
         // natively; anything else may be an object with its own negative() / positive().
         if (e instanceof UnaryMinusExpression)
             return isNumberConst(e.expression) ? '(-(' + emitExpr(e.expression) + '))' : 'D$.neg(' + emitExpr(e.expression) + ')'
@@ -836,8 +834,8 @@ class GroovyJsEmitter {
         def n = simpleTypeName(t.nameWithoutPackage)
         // `x as Set` is a REAL JS Set -- the same value `new HashSet()` already
         // produced. A deduped Array made the two spellings disagree: `([] as Set)
-        // << 'x' << 'x'` had size 2 [v4m58]. `'abc' as List` must still explode to
-        // chars; dropping the cast made ([1,2,2] as Set) still [1, 2, 2] [v4m43].
+        // << 'x' << 'x'` had size 2. `'abc' as List` must still explode to
+        // chars; dropping the cast made ([1,2,2] as Set) still [1, 2, 2].
         if (n == 'Set' || n == 'LinkedHashSet' || n == 'HashSet' || n == 'TreeSet' || n == 'SortedSet') return 'new Set(D$.asList(' + inner + '))'
         if (n == 'List' || n == 'ArrayList' || n == 'Collection' || n == 'LinkedList') return 'D$.asList(' + inner + ')'
         // A cast of a one-character string is its character code; `as int` parses it.
@@ -875,7 +873,7 @@ class GroovyJsEmitter {
         def known = resolveName(n)
         if (known != null) return known
         // Unknown bare name inside an instance method: grooscript emits gs.fs(name, this,
-        // gSobject) -- dynamic this first (Vue proxy exposes scope data: AdminAuthComponent's
+        // gSobject) -- dynamic this first (a Vue proxy exposes scope data, as in
         // `if (allowRegistration)`), then owner, then global. Raw identifiers here are a
         // ReferenceError time bomb. Never for assignment targets (invalid LHS) or class names.
         // Inside a closure the closure's delegate is asked as well, which is what makes
@@ -985,7 +983,7 @@ class GroovyJsEmitter {
     // Operators that are one runtime helper applied to both sides.
     private static final Map<String, String> BINARY_HELPERS = ['<<': 'leftShift', '+': 'plus', '-': 'minus', '*': 'multiply',
         '&': 'band', '|': 'bor', '^': 'bxor', '==': 'eq', '<=>': 'cmp', 'in': 'isIn', '=~': 'matcher', '**': 'power',
-        // Groovy operator overloading on / % >> [v4m55]. Each helper fast-paths
+        // Groovy operator overloading on / % >>. Each helper fast-paths
         // `typeof a === 'number'`, so plain arithmetic is unaffected.
         '/': 'div', '%': 'mod', '>>': 'rightShift']
 
@@ -1009,7 +1007,7 @@ class GroovyJsEmitter {
         }
         def idx = emitExpr(r)
         if (e.safe) return "D\$.sp(${emitExpr(l)}, ${idx})".toString()
-        // ALL subscripts route through getAt [v4m45]: besides negative and list indices,
+        // ALL subscripts route through getAt: besides negative and list indices,
         // Groovy has no `undefined`, so an out-of-range read must come back null --
         // [1,2][9] is null, and the raw fast path could only ever give undefined, which
         // then renders as the string "undefined" the moment it is concatenated.
@@ -1031,20 +1029,20 @@ class GroovyJsEmitter {
         // `this.metaClass = mc` is a WRITE, so the READ rewrites (metaClass ->
         // D$.metaClass(o), class -> D$.cls(o)) must not fire in lvalue position: the
         // emitted `D$.metaClass(this) = mc` is a SyntaxError that kills the whole
-        // bundle. The pset branch above already skips these two names [v4m52].
+        // bundle. The pset branch above already skips these two names.
         if (l instanceof PropertyExpression && !l.safe && !l.spreadSafe &&
             l.property instanceof ConstantExpression && (l.propertyAsString in ['metaClass','class'])) {
             return emitExpr(((PropertyExpression) l).objectExpression) + '.' + l.propertyAsString + ' = ' + emitExpr(r)
         }
         // Subscript lvalue: reads go through D$.getAt, but an assignment TARGET must
-        // stay raw -- D$.getAt(m, k) = v does not parse [v4m46].
+        // stay raw -- D$.getAt(m, k) = v does not parse.
         if (l instanceof BinaryExpression && isIndex(l)) {
             return 'D$.putAt(' + emitExpr(l.leftExpression) + ', ' + emitExpr(l.rightExpression) + ', ' + emitExpr(r) + ')'
         }
         // Safe-navigation LVALUE: `a?.b = v` is legal Groovy and assigns only when a is
         // non-null. isDynPropLvalue deliberately excludes safe reads, so this fell through
         // to the raw fallback and emitted `D$.sp(a, 'b') = v` -- "invalid assignment
-        // left-hand side". Villas-and-Hotels does `scope.organisation?._id = ...` [v4m49].
+        // left-hand side". Real code does `scope.organisation?._id = ...`.
         if (l instanceof PropertyExpression && l.safe && !l.spreadSafe &&
             l.property instanceof ConstantExpression && l.propertyAsString != null) {
             def sp = jsStr(((PropertyExpression) l).propertyAsString)
@@ -1073,11 +1071,9 @@ class GroovyJsEmitter {
             }
             return "((_o)=>D\$.pset(_o, ${p}, D\$.gp(_o, ${p}) ${op.substring(0, op.length() - 1)} (${emitExpr(r)})))(${emitExpr(((PropertyExpression) l).objectExpression)})".toString()
         }
-        // Compound assign on a SUBSCRIPT lvalue. REGRESSION FROM v4m45: routing every
-        // subscript READ through D$.getAt meant `totals[i] += n` emitted
-        // `D$.getAt(totals, i) += n` -- "invalid assignment left-hand side". The plain `=`
-        // case was fixed then; this one was not, and no Coldwatch/Company file uses
-        // `list[i] +=`, so only the Villas-and-Hotels corpus exposed it [v4m48].
+        // Compound assign on a SUBSCRIPT lvalue. Every subscript READ goes through D$.getAt,
+        // which would emit `totals[i] += n` as `D$.getAt(totals, i) += n` -- "invalid
+        // assignment left-hand side".
         // Single-eval of both receiver and key, same shape as the dynamic-property case.
         if (l instanceof BinaryExpression && isIndex(l)) {
             def _recv = emitExpr(l.leftExpression)
@@ -1087,7 +1083,7 @@ class GroovyJsEmitter {
             }
             return "((_o,_k)=>_o[_k] = D\$.getAt(_o, _k) ${op.substring(0, op.length() - 1)} (${emitExpr(r)}))(${_recv}, ${_key})".toString()
         }
-        // `a?.b += v` -- same safe-navigation lvalue trap as plain `=` above [v4m49].
+        // `a?.b += v` -- same safe-navigation lvalue trap as plain `=` above.
         if (l instanceof PropertyExpression && l.safe && !l.spreadSafe &&
             l.property instanceof ConstantExpression && l.propertyAsString != null) {
             def sp2 = jsStr(((PropertyExpression) l).propertyAsString)
@@ -1159,7 +1155,7 @@ class GroovyJsEmitter {
     /** The JavaScript test for "this value is a {@code name}". */
     private String instanceOfJs(String lj, String name) {
         if (_traitNames?.contains(name) || _ifaceNames?.contains(name)) {
-            // A trait/interface has no JS class to test against -- ask the registry [v4m53].
+            // A trait/interface has no JS class to test against -- ask the registry.
             return "D\$.isa(${lj}, ${jsStr(name)})".toString()
         }
         if (_allClassNames?.contains(name)) return "(${lj} instanceof ${name})".toString()
@@ -1174,7 +1170,7 @@ class GroovyJsEmitter {
         def prop = e.propertyAsString
 
         // spread-dot: list*.name -> map over elements
-        // null elements yield null rather than throwing: [null,[a:1]]*.a is [null, 1] [v4m43]
+        // null elements yield null rather than throwing: [null,[a:1]]*.a is [null, 1]
         if (e.spreadSafe) return prop != null ?
             "((${obj}) || []).map((_x) => D\$.sp(_x, ${jsStr(prop)}))".toString() :
             "((${obj}) || []).map((_x) => D\$.sp(_x, ${emitExpr(propE)}))".toString()
@@ -1235,7 +1231,7 @@ class GroovyJsEmitter {
             def ret = prefix ? '_v ' + d : '_v'
             return "((_o)=>{var _v = D\$.gp(_o, ${p}); D\$.pset(_o, ${p}, _v ${d}); return ${ret};})(${emitExpr(((PropertyExpression) inner).objectExpression)})".toString()
         }
-        // Same v4m45 regression for ++/--: `list[i]++` became `D$.getAt(list, i)++` [v4m48].
+        // The same for ++/--: `list[i]++` must not become `D$.getAt(list, i)++`.
         if ((opTxt == '++' || opTxt == '--') && inner instanceof BinaryExpression &&
             isIndex(inner)) {
             def d = (opTxt == '++') ? '+ 1' : '- 1'
@@ -1420,7 +1416,7 @@ class GroovyJsEmitter {
         def objE = e.objectExpression
         // spread-dot CALL: list*.foo() -> map the call over the elements. Only the property
         // form (list*.foo) was handled, so ['a','bb']*.size() called size() on the ARRAY and
-        // quietly returned 2 instead of [1, 2] [v4m43].
+        // quietly returned 2 instead of [1, 2].
         if (e.spreadSafe && methodE instanceof ConstantExpression) {
             String sa = emitList(e.arguments instanceof TupleExpression ? ((TupleExpression) e.arguments).expressions : new ArrayList<Expression>())
             return "((${emitExpr(objE)}) || []).map((_x) => _x == null ? null : D\$.mc(_x, ${jsStr(((ConstantExpression) methodE).value.toString())}, [${sa}]))".toString()
@@ -1428,8 +1424,8 @@ class GroovyJsEmitter {
         boolean isThisImplicit = e.implicitThis || (objE instanceof VariableExpression && ((VariableExpression) objE).name == 'this')
         List<Expression> args = e.arguments instanceof TupleExpression ? ((TupleExpression) e.arguments).expressions : new ArrayList<Expression>()
 
-        // dynamic method name: obj."${name}"(args) -> D$.mc (o-broker proxies dispatch
-        // dynamic names through methodMissing, e.g. o.log."${callName}"(msg))
+        // dynamic method name: obj."${name}"(args) -> D$.mc (a proxy may dispatch
+        // dynamic names through methodMissing, e.g. log."${callName}"(msg))
         if (!(methodE instanceof ConstantExpression)) {
             def obj = emitExpr(objE)
             return "D\$.mc(${obj}, ${emitExpr(methodE)}, [${emitList(args)}])".toString()
@@ -1518,9 +1514,9 @@ class GroovyJsEmitter {
         }
         // Unknown implicit-this call INSIDE a class: prefer a real script-level function,
         // otherwise dispatch through the object so methodMissing sees it -- Groovy's rule,
-        // and what the o-broker proxies and any methodMissing class depend on. A bare call
+        // and what any methodMissing class depends on. A bare call
         // was a hard ReferenceError instead. `typeof` on an undeclared name is safe; at
-        // script level there is no `this` to dispatch on, so the bare call stays [v4m54].
+        // script level there is no `this` to dispatch on, so the bare call stays.
         if (_curClassName && !_inStatic) {
             def aa = emitList(args)
             def dyn = _inClosure > 0 ? '_this$' : 'this'
@@ -1536,7 +1532,7 @@ class GroovyJsEmitter {
     private String emitReceiverCall(MethodCallExpression e, String method, Expression objE, List<Expression> args) {
         String obj = emitExpr(objE)
 
-        // `x.await()` -> ES2017 `await` when the enclosing function was emitted async [v4m50].
+        // `x.await()` -> ES2017 `await` when the enclosing function was emitted async.
         // Outside one (script top level) the Promise is returned un-awaited rather than
         // emitting a SyntaxError.
         if (method == 'await' && args.isEmpty()) {
@@ -1560,8 +1556,8 @@ class GroovyJsEmitter {
         }
 
         // generic call: direct for super/this/class receivers; otherwise runtime dispatch via
-        // D$.mc (real method -> methodMissing -> getProperty-returned closure) -- the o broker's
-        // service proxies (OObject) depend on methodMissing for every remote call.
+        // D$.mc (real method -> methodMissing -> getProperty-returned closure) -- a proxy
+        // depends on methodMissing for every call.
         if (objE instanceof VariableExpression && ((VariableExpression) objE).name == 'super') {
             // methods are per-instance closures (gs architecture) -- `super` is illegal there;
             // parent versions are captured in _super$ before the child reassigns them
@@ -1572,7 +1568,7 @@ class GroovyJsEmitter {
             return 'super.' + method + '(' + emitList(args) + ')'
         }
         // Groovy Date.parse(pattern, text): JS Date.parse ignores the 2nd arg and returns
-        // millis, so the 2-arg static form was silently wrong. Route it to D$.dparse [v4m37].
+        // millis, so the 2-arg static form was silently wrong. Route it to D$.dparse.
         if (objE instanceof ClassExpression && simpleTypeName(((ClassExpression) objE).type.nameWithoutPackage) == 'Date' &&
             method == 'parse' && e.arguments instanceof ArgumentListExpression &&
             ((ArgumentListExpression) e.arguments).expressions.size() == 2) {
@@ -1678,7 +1674,7 @@ class GroovyJsEmitter {
 
     /**
      * Parameter list. A TRAILING ARRAY parameter is Groovy varargs -- `def f(a, Object[] b)`
-     * called as `f(1,2,3)` gives b == [2,3] -- so it emits as a JS rest param [v4m55].
+     * called as `f(1,2,3)` gives b == [2,3] -- so it emits as a JS rest param.
      * Without this the extra arguments were simply dropped and b was undefined.
      */
     private String paramList(Parameter[] ps) {
@@ -1761,7 +1757,7 @@ class GroovyJsEmitter {
         if (c == null) return
         // `trait B extends A` puts A on superClass, NOT on interfaces -- at CONVERSION a
         // trait is still an ordinary ClassNode. Following only interfaces missed the whole
-        // parent trait, so its members vanished silently [v4m54]. The isMixin guard keeps a
+        // parent trait, so its members vanished silently. The isMixin guard keeps a
         // real superclass out: that one installs its own members via super.$gsBind().
         String sup = simpleTypeName(c.superClass?.nameWithoutPackage)
         ClassNode sn = sup ? _classNodesByName?.get(sup) : null
@@ -1827,14 +1823,13 @@ class GroovyJsEmitter {
         def name = simpleClassName(cn)
         def parent = parentRef(cn)
         mapLine(cn.lineNumber, cn.columnNumber)
-        def kw = 'cla' + 'ss'   // avoid literal `class <ident>` in source (Service preprocessor regex)
-        line("${kw} ${name}${parent ? ' extends ' + parent : ''} {".toString())
+        line("class ${name}${parent ? ' extends ' + parent : ''} {".toString())
         def staticOverloads = emitClassBody(cn, name, parent != null, cn.outerClass != null && isInnerOf(cn, simpleClassName(cn.outerClass)))
         line('}')
         def traits = traitsOf(cn)
         _inStatic = true
         // Trait statics belong to each implementing class (Groovy gives every implementor its
-        // own copy), and they initialise before the class's own [v4m54].
+        // own copy), and they initialise before the class's own.
         (traits.collectMany { staticInits(it) } + staticInits(cn)).each { mi ->
             resetLocals()
             line("${name}.${mi.name} = ${mi.expr != null ? emitExpr((Expression) mi.expr) : zeroOf((ClassNode) mi.type)};".toString())
@@ -1847,18 +1842,18 @@ class GroovyJsEmitter {
         }
         // Groovy unifies instance<->static property access (inst.staticField reads/writes the
         // static). Expose statics as prototype accessors so plain-JS writers (layout scripts)
-        // and V4 code agree on one storage location: the constructor.
+        // and emitted code agree on one storage location: the constructor.
         if (_curStaticFields) {
             def sf = _curStaticFields.findAll { it }
             if (sf) line("D\$.statics(${name}, [${sf.collect { jsStr(it) }.join(', ')}]);".toString())
         }
         // Traits and interfaces have no JS class, so `x instanceof Greetable` cannot be a native
-        // instanceof -- register the names the class satisfies and let D$.isa answer [v4m53].
+        // instanceof -- register the names the class satisfies and let D$.isa answer.
         def ifn = ifaceNamesOf(cn)
         if (ifn) line("D\$.iface(${name}, [${ifn.collect { jsStr(it) }.join(', ')}]);".toString())
         if (isRecord(cn)) line("D\$.record(${name}, [${recordComponents(cn).collect { jsStr(it) }.join(', ')}]);".toString())
         // Enum constants are declared AFTER the class so the class's own methods and statics
-        // already exist on it [v4m57].
+        // already exist on it.
         if (cn.isEnum()) emitEnumConstants(cn, name)
         _curClassName = null; _curFields = null; _curStaticFields = null; _curMethods = null; _curStaticMethods = null; _curRecord = null
     }
@@ -1951,7 +1946,7 @@ class GroovyJsEmitter {
         _curClassName = name
         _curRecord = isRecord(cn) ? cn : null
         _curFields = collectAllFields(cn)
-        // Trait members are installed FIRST so the class's own overwrite them [v4m53].
+        // Trait members are installed FIRST so the class's own overwrite them.
         def traits = traitsOf(cn)
         _curStaticFields = staticFieldNames(cn)
         for (ClassNode tn : traits) _curStaticFields.addAll(staticFieldNames(tn))
@@ -2107,7 +2102,7 @@ class GroovyJsEmitter {
     }
 
     /**
-     * Groovy construction order on an ES6 class [v4m50; binding vars v4m51]:
+     * Groovy construction order on an ES6 class:
      *   constructor(...a) -- does its work ONCE, in the most-derived class only (new.target);
      *                        ancestors just chain super(). Every per-instance method closure
      *                        (child overrides included) is bound BEFORE any constructor body
