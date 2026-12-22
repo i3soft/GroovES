@@ -3,7 +3,7 @@
 # GroovES
 
 [![Tests](https://github.com/i3soft/GroovES/actions/workflows/test.yml/badge.svg)](https://github.com/i3soft/GroovES/actions/workflows/test.yml)
-[![JitPack](https://jitpack.io/v/i3soft/GroovES.svg)](https://jitpack.io/#i3soft/GroovES)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.i3soft/grooves)](https://central.sonatype.com/artifact/io.github.i3soft/grooves)
 
 **Groovy in, modern JavaScript out.** GroovES transpiles Groovy source to ES6+ JavaScript —
 `class`, `let`/`const`, template literals, `async`/`await` — with its own runtime (`D$`) for the
@@ -28,16 +28,15 @@ people.findAll { it.name.size() > 3 }.each { println it.greet() }
 
 ## Use it
 
-GroovES is a Java 17+ library for Groovy 5 and Groovy 6. [JitPack](https://jitpack.io/#i3soft/GroovES)
-builds the releases:
+GroovES is a Java 17+ library for Groovy 5 and Groovy 6, on
+[Maven Central](https://central.sonatype.com/artifact/io.github.i3soft/grooves):
 
 ```groovy
 repositories {
     mavenCentral()
-    maven { url 'https://jitpack.io' }
 }
 dependencies {
-    implementation 'com.github.i3soft:GroovES:1.2.0'
+    implementation 'io.github.i3soft:grooves:1.2.0'
 }
 ```
 
