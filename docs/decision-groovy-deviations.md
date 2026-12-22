@@ -29,8 +29,10 @@ follows from that. Each difference below was weighed against matching Groovy exa
 | An unknown property, a missing list element and an array index out of range read as `null` | Applications test for a missing value by reading it. |
 | A lazy GString (`"${-> x}"`) is evaluated once, when the string is built | A string in the output is a JavaScript string. |
 | A method that awaits returns a promise, which its caller has to await | JavaScript cannot block. In Groovy 6 `await` blocks and the caller gets the value. |
+| Month and day names are English; a formatter for another `Locale` throws | Java's names for every language would be a large table in every page. |
+| A named zone needs the engine's `Intl`; without it only offsets, `UTC` and the local zone work | The time-zone database is in every browser already. |
 
-GINQ, `java.time`, `ConfigSlurper` and XML are out of scope: large JVM libraries with little use in a
+GINQ, `ConfigSlurper` and XML are out of scope: large JVM libraries with little use in a
 browser. The emitter warns when a source imports a Java class the runtime has no counterpart for.
 
 ## Consequences

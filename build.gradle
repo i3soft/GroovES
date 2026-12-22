@@ -18,7 +18,8 @@ dependencies {
     testImplementation platform("org.spockframework:spock-bom:2.5-groovy-${groovyVersion.tokenize('.')[0]}.0")
     testImplementation 'org.spockframework:spock-core'
     testImplementation 'io.roastedroot:quickjs4j:0.2.0'   // runs the emitted JavaScript in the specs, pure Java
-    testImplementation "org.apache.groovy:groovy-dateutil:${groovyVersion}"   // the GDK oracle runs Date methods in real Groovy
+    testImplementation "org.apache.groovy:groovy-dateutil:${groovyVersion}"   // the oracle runs Date methods in real Groovy
+    testImplementation "org.apache.groovy:groovy-datetime:${groovyVersion}"   // and java.time with the operators Groovy adds
     testRuntimeOnly 'org.apache.ivy:ivy:2.5.3'   // makes @Grab live, so GrabIsInertSpec can fail
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
@@ -26,6 +27,8 @@ dependencies {
 test {
     useJUnitPlatform()
     maxHeapSize = '3g'      // one JVM: SpockConfig.groovy runs the cases in parallel inside it
+    // the runtime names months and starts weeks as en-US does, and QuickJS runs in UTC
+    jvmArgs "-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC"
 }
 
 // Maven Central through the Central Portal. Credentials and the signing key come from Gradle

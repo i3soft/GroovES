@@ -1,0 +1,231 @@
+### date_format
+def d = Date.parse('yyyy-MM-dd HH:mm:ss.SSS', '2026-03-05 07:08:09.045')
+['yyyy-MM-dd', 'yy M d', 'dd MMM yyyy', 'dd MMMM yyyy', 'EEE', 'EEEE', 'D', 'DDD', 'DD', 'H HH h hh K k', 'm s S SSS SSSS', 'a', 'G', 'F W w u', "yyyy-MM-dd'T'HH:mm:ss", "h 'o''clock' a", "''yy''", 'Z X XX XXX z', 'LLL', 'YYYY', 'y yyyyy'].each { println "OUT: " + it + ' = ' + d.format(it) }
+### date_format_week_year
+['2025-12-27', '2025-12-28', '2026-01-01', '2026-12-26', '2026-12-31', '2027-01-02', '2028-12-31'].each { println "OUT: " + Date.parse('yyyy-MM-dd', it).format('YYYY w W F') }
+### date_format_midnight_noon
+['00:05', '12:05', '23:59'].each { println "OUT: " + Date.parse('HH:mm', it).format('h:mm a K k H') }
+### date_illegal_pattern
+try { new Date(0).format('dddd b') } catch (IllegalArgumentException e) { println "OUT: " + e.message }
+try { new Date(0).format("yyyy 'x") } catch (IllegalArgumentException e) { println "OUT: " + e.message }
+### date_parse
+[['dd MMM yyyy', '05 Mar 2026'], ['dd MMMM yyyy', '5 march 2026'], ['EEE, d MMM yyyy', 'Thu, 5 Mar 2026'], ['yyyyMMdd', '20260305'], ['yyyyMMddHHmmss', '20260305070809'], ['d/M/yy', '5/3/26'], ['d/M/yy', '5/3/61'], ['hh:mm a', '07:30 PM'], ['hh:mm a', '12:30 AM'],
+ ["yyyy-MM-dd'T'HH:mm:ssX", '2026-03-05T07:08:09Z'], ["yyyy-MM-dd'T'HH:mm:ssXXX", '2026-03-05T07:08:09+02:00'], ['yyyy-MM-dd HH:mm Z', '2026-03-05 07:08 -0530'], ['yyyy-MM-dd', '2026-02-31'], ['yyyy-MM-dd', '2026-13-01'], ['yyyy D', '2026 60'], ['yyyy-MM-dd', '2026-03-05 and more'], ['yyyy-MM-dd z', '2026-03-05 GMT+01:00']].each { println "OUT: " + Date.parse(it[0], it[1]).format('yyyy-MM-dd HH:mm:ss') }
+### date_parse_fails
+['', 'x', '2026/03/05', '2026-xx-05'].each { t -> try { Date.parse('yyyy-MM-dd', t); println "OUT: read" } catch (java.text.ParseException e) { println "OUT: " + e.message } }
+### date_arithmetic
+def d = Date.parse('yyyy-MM-dd HH:mm', '2026-02-27 23:30')
+println "OUT: " + (d + 3).format('yyyy-MM-dd HH:mm') + (d - 30).format(' yyyy-MM-dd') + ' ' + (Date.parse('yyyy-MM-dd HH:mm', '2026-03-01 00:10') - d) + ' ' + (d - (d + 400)) + ' ' + d.next().format('d') + d.previous().format('d')
+println "OUT: " + d.copyWith(year: 2030, month: Calendar.APRIL, date: 31).format('yyyy-MM-dd') + ' ' + d.updated(hourOfDay: 5, minute: 6, second: 7).format('HH:mm:ss') + ' ' + d.format('yyyy HH')
+d.set(year: 2020, dayOfMonth: 1)
+println "OUT: " + d.format('yyyy-MM-dd')
+### date_subscript
+def d = Date.parse('yyyy-MM-dd HH:mm:ss', '2026-12-22 18:05:07')
+println "OUT: " + [Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH, Calendar.DATE, Calendar.DAY_OF_WEEK, Calendar.DAY_OF_YEAR, Calendar.HOUR, Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.AM_PM, Calendar.WEEK_OF_YEAR].collect { d[it] }
+d[Calendar.YEAR] = 2030
+d[Calendar.MONTH] = Calendar.JANUARY
+println "OUT: " + d.format('yyyy-MM-dd') + d[Calendar.YEAR, Calendar.MONTH]
+### date_walk
+def a = Date.parse('yyyy-MM-dd', '2026-12-30'), r = []
+a.upto(a + 3) { r << it.format('d') }
+(a + 1).downto(a - 1) { r << it.format('d') }
+(a..<(a + 2)).each { r << it.format('E') }
+println "OUT: " + r
+try { a.upto(a - 1) { } } catch (GroovyRuntimeException e) { println "OUT: " + e.message.startsWith('The argument (') }
+### simple_date_format
+import java.text.SimpleDateFormat
+def f = new SimpleDateFormat('dd/MM/yyyy', Locale.US)
+println "OUT: " + f.format(f.parse('22/12/2026')) + ' ' + f.toPattern() + ' ' + f.parse('32/12/2026').format('yyyy-MM-dd')
+f.lenient = false
+try { f.parse('32/12/2026') } catch (java.text.ParseException e) { println "OUT: " + e.message }
+def u = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX")
+u.timeZone = TimeZone.getTimeZone('GMT+02:00')
+println "OUT: " + u.format(new Date(0)) + ' ' + new Date(0).format('HH:mm Z', TimeZone.getTimeZone('UTC'))
+u.setTimeZone(TimeZone.getTimeZone('UTC'))
+println "OUT: " + u.format(new Date(86400000L))
+### calendar
+def c = Calendar.getInstance()
+c.set(2026, Calendar.JANUARY, 31, 10, 20, 30)
+c.set(Calendar.MILLISECOND, 0)
+c.add(Calendar.MONTH, 1)
+println "OUT: " + c.time.format('yyyy-MM-dd HH:mm:ss') + ' ' + c.get(Calendar.DAY_OF_WEEK) + ' ' + c.getActualMaximum(Calendar.DAY_OF_MONTH)
+c.add(Calendar.DAY_OF_MONTH, -30); c.add(Calendar.HOUR, 20)
+println "OUT: " + c.format('yyyy-MM-dd HH:mm') + ' ' + c[Calendar.YEAR]
+c.set(Calendar.DAY_OF_MONTH, 35)
+println "OUT: " + c.format('yyyy-MM-dd') + ' ' + (c[Calendar.MONTH] == Calendar.MARCH)
+def g = new GregorianCalendar(2024, Calendar.FEBRUARY, 29)
+println "OUT: " + g.time.format('EEEE') + g.isLeapYear(2024) + ' ' + g.next().format('dd MMM') + ' ' + (c - g) + ' ' + g.before(c)
+def k = new Date(0).toCalendar(); k.clearTime(); k.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY); println "OUT: " + k.time.time
+### time_category
+import groovy.time.TimeCategory
+def d = Date.parse('yyyy-MM-dd HH:mm', '2026-01-31 10:00')
+use(TimeCategory) {
+    println "OUT: " + [d + 1.month, d + 2.weeks, d - 3.days, d + 1.year, d + 90.minutes, d - 1.hour - 30.seconds].collect { it.format('yyyy-MM-dd HH:mm:ss') }
+    println "OUT: " + (d + 26.hours + 5.minutes - d) + ' | ' + (3.days + 4.hours) + ' | ' + (1.month + 2.days) + ' | ' + 1500.milliseconds + ' | ' + (d - d)
+    println "OUT: " + ((d + 5.days) - d).days + ' ' + (3.hours.from.now > new Date()) + (2.days.ago < new Date()) + ' ' + 2.hours.toMilliseconds()
+}
+println "OUT: " + ((d + 5) - d)
+### local_date
+import java.time.*
+def d = LocalDate.of(2026, 12, 22)
+println "OUT: " + d + ' ' + [d.year, d.month, d.monthValue, d.dayOfMonth, d.dayOfYear, d.dayOfWeek, d.leapYear, d.lengthOfMonth(), d.lengthOfYear(), d.toEpochDay()]
+println "OUT: " + [d.plusDays(10), d.plusWeeks(1), d.plusMonths(2), d.plusYears(-1), d.minusDays(22), d.minusMonths(13), d.withDayOfMonth(1), d.withMonth(2), d.withYear(2024), d.withDayOfYear(60)]
+println "OUT: " + LocalDate.of(2024, 2, 29).plusYears(1) + LocalDate.of(2026, 1, 31).plusMonths(1) + LocalDate.of(2026, Month.MARCH, 31).minusMonths(1) + ' ' + LocalDate.ofEpochDay(0) + LocalDate.ofYearDay(2026, 100) + LocalDate.of(-5, 1, 1) + LocalDate.of(12345, 1, 1)
+println "OUT: " + d.isBefore(d + 1) + d.isAfter(d) + d.isEqual(d) + (d == LocalDate.of(2026, 12, 22)) + (d < d + 1) + (d <=> d - 1) + d.equals('x') + ' ' + [d, d - 5, d + 2].sort() + [d, d - 5, d + 2].max()
+### local_date_groovy
+import java.time.*
+import java.time.temporal.ChronoUnit
+def d = LocalDate.of(2026, 12, 30), r = []
+println "OUT: " + (d + 3) + (d - 3) + (d - LocalDate.of(2026, 1, 1)) + ' ' + d.next() + d.previous() + ' ' + (d + Period.ofMonths(2)) + ' ' + (d >> LocalDate.of(2028, 2, 1))
+(d..(d + 3)).each { r << it.dayOfMonth }
+d.upto(d + 2) { r << it.toString() }
+d.downto(d.minusMonths(2), ChronoUnit.MONTHS) { r << it.monthValue }
+println "OUT: " + r
+println "OUT: " + (d << LocalTime.of(10, 30)) + ' ' + d.format('dd/MM/yyyy') + ' ' + LocalDate.parse('05/03/2026', 'dd/MM/yyyy') + ' ' + d.toDate().format('yyyy-MM-dd') + ' ' + new Date(0).toLocalDate() + ' ' + d.dateString
+println "OUT: " + d.with { it.year + 1 } + ' ' + d[java.time.temporal.ChronoField.DAY_OF_YEAR]
+def m = [(d): 'x']; println "OUT: " + m[LocalDate.of(2026, 12, 30)] + ' ' + [d, LocalDate.of(2026, 12, 30)].unique().size() + ' ' + ([d] as Set).contains(LocalDate.of(2026, 12, 30)) + ' ' + "${d}"
+### local_date_errors
+import java.time.*
+[{ LocalDate.of(2026, 13, 1) }, { LocalDate.of(2026, 2, 30) }, { LocalDate.of(2026, 2, 29) }, { LocalDate.of(2026, 4, 31) }, { LocalDate.of(2026, 1, 32) }, { LocalTime.of(24, 0) }, { LocalDate.parse('2026-1-1') }, { LocalDate.parse('nope') }, { LocalDate.parse('2026-02-30') }, { LocalDate.parse('2026-01-01x') }, { LocalTime.parse('25:00') }].each { c ->
+  try { c(); println "OUT: none" } catch (DateTimeException e) { println "OUT: " + e.class.simpleName + ': ' + e.message } }
+### local_time
+import java.time.*
+def t = LocalTime.of(10, 30)
+println "OUT: " + t + ' ' + LocalTime.of(1, 2, 3) + ' ' + LocalTime.of(1, 2, 3, 40_000_000) + ' ' + LocalTime.of(1, 2, 3, 1000) + ' ' + LocalTime.of(1, 2, 3, 7) + ' ' + LocalTime.of(1, 2, 0, 500_000_000) + ' ' + LocalTime.MIDNIGHT + LocalTime.NOON + LocalTime.MAX
+println "OUT: " + [t.plusHours(20), t.plusMinutes(-45), t.minusSeconds(1), t.plusNanos(5), t + 90, t.withHour(3), t.withNano(0), t.hour, t.minute, t.toSecondOfDay(), t.isBefore(LocalTime.NOON)]
+println "OUT: " + LocalTime.parse('07:08') + LocalTime.parse('07:08:09.123') + ' ' + LocalTime.parse('7:30 PM', 'h:mm a') + ' ' + t.format('hh:mm a') + ' ' + LocalTime.ofSecondOfDay(3661) + ' ' + t.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+### local_date_time
+import java.time.*
+import java.time.temporal.ChronoUnit
+def a = LocalDateTime.of(2026, 12, 22, 18, 5, 7)
+println "OUT: " + a + ' ' + LocalDateTime.of(2026, 1, 1, 0, 0) + ' ' + a.toLocalDate() + a.toLocalTime() + ' ' + [a.year, a.month, a.hour, a.minute, a.second, a.nano, a.dayOfWeek]
+println "OUT: " + [a.plusHours(10), a.plusMinutes(-400), a.plusDays(10), a.plusSeconds(1_000_000), a.minusMonths(1), a.withHour(0), a.withDayOfMonth(1), a.truncatedTo(ChronoUnit.DAYS), a.truncatedTo(ChronoUnit.MINUTES), a + 60, a.clearTime()]
+println "OUT: " + LocalDateTime.parse('2026-03-05T07:08') + ' ' + LocalDateTime.parse('2026-03-05T07:08:09.5') + ' ' + LocalDateTime.parse('2026-03-05 07:08', 'yyyy-MM-dd HH:mm') + ' ' + a.format("EEEE d MMMM yyyy 'at' HH:mm:ss.SSS")
+def b = LocalDateTime.of(2027, 2, 1, 6, 0)
+println "OUT: " + ChronoUnit.values().findAll { it != ChronoUnit.FOREVER && it != ChronoUnit.ERAS && it != ChronoUnit.NANOS }.collect { it.name() + it.between(a, b) }
+println "OUT: " + (a >> b) + ' ' + Duration.between(b, a) + ' ' + a.until(b, ChronoUnit.DAYS) + ' ' + ChronoUnit.DAYS.between(b, a) + ' ' + ChronoUnit.MONTHS.between(b, a) + (a < b)
+### instant_and_offsets
+import java.time.*
+import java.time.temporal.ChronoUnit
+def i = Instant.ofEpochMilli(1_766_426_707_123L)
+println "OUT: " + i + ' ' + Instant.EPOCH + ' ' + i.epochSecond + ' ' + i.nano + ' ' + i.toEpochMilli() + ' ' + i.plusSeconds(60) + ' ' + i.plus(2, ChronoUnit.HOURS) + ' ' + i.minus(Duration.ofDays(1)) + ' ' + Instant.parse('2026-01-02T03:04:05Z').toEpochMilli() + ' ' + i.truncatedTo(ChronoUnit.HOURS) + (i + 5) + Instant.ofEpochSecond(-1)
+def z = i.atZone(ZoneId.of('UTC')), o = i.atOffset(ZoneOffset.ofHours(2))
+println "OUT: " + z + ' ' + o + ' ' + i.atZone(ZoneOffset.UTC) + ' ' + z.toLocalDate() + ' ' + o.toLocalTime() + ' ' + o.toInstant() + ' ' + (o.toInstant() == i) + ' ' + z.zone + ' ' + o.offset + ' ' + z.toEpochSecond()
+println "OUT: " + OffsetDateTime.parse('2026-01-02T03:04:05+05:30') + ' ' + OffsetDateTime.parse('2026-01-02T03:04:05Z').withOffsetSameInstant(ZoneOffset.ofHoursMinutes(5, 30)) + ' ' + ZonedDateTime.parse('2026-01-02T03:04:05Z[UTC]') + ' ' + ZonedDateTime.of(2026, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC).plusMonths(1) + ' ' + OffsetDateTime.of(2026, 1, 2, 3, 4, 5, 0, ZoneOffset.ofHours(-3)).toInstant()
+println "OUT: " + [ZoneOffset.of('+02:00'), ZoneOffset.of('-0530'), ZoneOffset.of('Z'), ZoneOffset.of('+2'), ZoneOffset.ofTotalSeconds(3600)] + ZoneOffset.of('+02:00').totalSeconds + ' ' + (LocalDateTime.of(2026, 1, 1, 0, 0) << ZoneOffset.UTC) + ' ' + Date.from(i).time + ' ' + new Date(5).toInstant() + ' ' + LocalDateTime.ofInstant(i, ZoneOffset.UTC) + LocalDateTime.ofEpochSecond(0, 0, ZoneOffset.UTC)
+### duration
+import java.time.*
+import java.time.temporal.ChronoUnit
+println "OUT: " + [Duration.ofSeconds(3661), Duration.ofMillis(1500), Duration.ofMillis(-1500), Duration.ofMinutes(90), Duration.ofHours(-25), Duration.ofDays(2), Duration.ZERO, Duration.ofNanos(5), Duration.of(3, ChronoUnit.HOURS), Duration.ofSeconds(-1, 500_000_000), Duration.ofMillis(-500), Duration.ofSeconds(60)]
+def d = Duration.parse('P1DT2H3M4.5S')
+println "OUT: " + d + ' ' + [d.toDays(), d.toHours(), d.toMinutes(), d.seconds, d.toMillis(), d.nano, d.toDaysPart(), d.toHoursPart(), d.toMinutesPart(), d.toSecondsPart(), d.toMillisPart()] + ' ' + Duration.parse('PT-1.5S') + Duration.parse('-PT1H') + Duration.parse('PT0.001S')
+println "OUT: " + [d + Duration.ofHours(1), d - Duration.ofDays(2), d * 2, d / 2, -d, d.multipliedBy(3), d.dividedBy(7), d.plusMinutes(5), d.minusMillis(4500), d.abs(), d.negated(), d + 10, d.isNegative(), d.isZero(), d.isPositive(), d > Duration.ofDays(1), d == Duration.parse('PT26H3M4.5S'), d.truncatedTo(ChronoUnit.MINUTES)]
+try { Duration.parse('x') } catch (java.time.format.DateTimeParseException e) { println "OUT: " + e.message }
+### period
+import java.time.*
+def p = Period.of(1, 14, 10)
+println "OUT: " + [p, p.normalized(), p.toTotalMonths(), p.years, p.months, p.days, Period.ofWeeks(2), Period.ZERO, Period.parse('P1Y2M3W4D'), Period.parse('-P1Y'), p + Period.ofDays(5), p.plusDays(1), p.multipliedBy(2), p.negated(), p.isNegative(), p.isZero(), p == Period.of(1, 14, 10)]
+println "OUT: " + [Period.between(LocalDate.of(2024, 1, 31), LocalDate.of(2024, 3, 1)), Period.between(LocalDate.of(2026, 5, 20), LocalDate.of(2024, 2, 25)), Period.between(LocalDate.of(2020, 2, 29), LocalDate.of(2021, 2, 28)), LocalDate.of(2024, 1, 31) + Period.of(0, 1, 1), LocalDate.of(1990, 6, 15).until(LocalDate.of(2026, 12, 22)).years]
+### enums_and_parts
+import java.time.*
+import java.time.format.TextStyle
+println "OUT: " + [DayOfWeek.MONDAY, DayOfWeek.of(7), DayOfWeek.FRIDAY.plus(3), DayOfWeek.MONDAY - 1, DayOfWeek.SUNDAY.value, Month.of(2).length(true), Month.DECEMBER + 1, Month.JANUARY.value, Month.MAY.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), DayOfWeek.TUESDAY.getDisplayName(TextStyle.FULL, Locale.US), DayOfWeek.TUESDAY.getDisplayName(TextStyle.NARROW, Locale.US), DayOfWeek.SATURDAY.isWeekend(), Month.valueOf('JUNE').ordinal(), Month.values().size(), DayOfWeek.MONDAY < DayOfWeek.FRIDAY]
+def kind = { DayOfWeek w -> switch (w) { case DayOfWeek.SATURDAY: case DayOfWeek.SUNDAY: return 'rest'; default: return 'work' } }
+println "OUT: " + [LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22)].collect { kind(it.dayOfWeek) } + ' ' + (Month.MARCH..Month.MAY).toList() + [LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), LocalDate.of(2026, 11, 2)].groupBy { it.month }
+println "OUT: " + [Year.of(2024).isLeap(), Year.isLeap(2025L), Year.of(2026).length(), Year.of(2026).atDay(60), Year.of(2026) + 1, YearMonth.of(2026, 2), YearMonth.of(2026, 2).atEndOfMonth(), YearMonth.parse('2026-11') + 3, YearMonth.of(2026, 2).lengthOfMonth(), YearMonth.from(LocalDate.of(2026, 5, 6)), MonthDay.of(2, 29).atYear(2026), MonthDay.parse('--12-25'), YearMonth.of(2026, 3).atDay(4), YearMonth.of(2026, 3) < YearMonth.of(2026, 4), Month.MAY << 5, Year.of(2026) << Month.MAY]
+### formatter
+import java.time.*
+import java.time.format.*
+def t = LocalDateTime.of(2026, 3, 5, 7, 8, 9, 45_600_000), f = { String p -> t.format(DateTimeFormatter.ofPattern(p)) }
+['yyyy-MM-dd', 'yy M d', 'uuuu', 'd MMM', 'MMMM', 'MMMMM', 'E EEEE EEEEE', 'D DDD', 'H HH h hh K k', 'm s S SSS SSSSSS', 'a', 'G GGGG', 'Q QQQ QQQQ', "h 'o''clock' a", 'e c', 'w W YYYY', 'n A', 'yyyy[ HH:mm]', 'LLLL'].each { println "OUT: " + it + ' = ' + f(it) }
+println "OUT: " + LocalDate.of(2026, 3, 5).format(DateTimeFormatter.ofPattern('yyyy-MM-dd[ HH:mm]')) + ' ' + [DateTimeFormatter.ISO_LOCAL_DATE, DateTimeFormatter.ISO_LOCAL_DATE_TIME, DateTimeFormatter.ISO_DATE, DateTimeFormatter.BASIC_ISO_DATE, DateTimeFormatter.ISO_LOCAL_TIME, DateTimeFormatter.ISO_DATE_TIME, DateTimeFormatter.ISO_ORDINAL_DATE].collect { it.format(t) }
+println "OUT: " + FormatStyle.values().findAll { it != FormatStyle.FULL || true }.collect { LocalDate.of(2026, 3, 5).format(DateTimeFormatter.ofLocalizedDate(it)) }
+### formatter_zones
+import java.time.*
+import java.time.format.DateTimeFormatter
+def o = OffsetDateTime.of(2026, 3, 5, 7, 8, 9, 0, ZoneOffset.ofHoursMinutes(-5, -30)), u = o.withOffsetSameInstant(ZoneOffset.UTC), h = o.withOffsetSameInstant(ZoneOffset.ofHours(2)), z = u.atZoneSameInstant(ZoneId.of('UTC'))
+['X XX XXX XXXX XXXXX', 'x xx xxx', 'Z ZZZZ ZZZZZ', 'O OOOO'].each { p -> println "OUT: " + p + ' = ' + [o, h, u, z].collect { it.format(DateTimeFormatter.ofPattern(p)) } }
+println "OUT: " + z.format('z zzzz') + ' ' + [DateTimeFormatter.ISO_OFFSET_DATE_TIME, DateTimeFormatter.ISO_INSTANT, DateTimeFormatter.RFC_1123_DATE_TIME, DateTimeFormatter.ISO_ZONED_DATE_TIME].collect { it.format(h.toZonedDateTime()) } + ' ' + DateTimeFormatter.ofPattern('yyyy-MM-dd HH:mm').withZone(ZoneOffset.ofHours(2)).format(Instant.EPOCH)
+println "OUT: " + ZonedDateTime.parse('Thu, 5 Mar 2026 07:08:09 GMT', DateTimeFormatter.RFC_1123_DATE_TIME) + ' ' + OffsetDateTime.parse('2026-03-05 07:08 +0200', DateTimeFormatter.ofPattern('yyyy-MM-dd HH:mm Z'))
+### formatter_parse
+import java.time.*
+import java.time.format.*
+def p = { String f, String t -> try { LocalDate.parse(t, DateTimeFormatter.ofPattern(f)).toString() } catch (DateTimeParseException e) { e.message } }
+[['d/M/yyyy', '5/3/2026'], ['dd/MM/yyyy', '5/3/2026'], ['yyyyMMdd', '20260305'], ['d MMM yyyy', '5 Mar 2026'], ['d MMM yyyy', '5 mar 2026'], ['d MMMM yyyy', '5 March 2026'], ['EEE d MMM yyyy', 'Thu 5 Mar 2026'], ['yy-MM-dd', '26-03-05'], ['yyyy-MM-dd', '2026-02-30'], ['yyyy-MM-dd', '2026-13-05'], ['yyyy-MM-dd', '2026-03-05T10'], ['yyyy-MM-dd[ HH:mm]', '2026-03-05 10:20'], ['yyyy-MM-dd[ HH:mm]', '2026-03-05'], ['yyyy D', '2026 60']].each { println "OUT: " + it + ' = ' + p(it[0], it[1]) }
+println "OUT: " + LocalDateTime.parse('05-03-2026 07:30 PM', DateTimeFormatter.ofPattern('dd-MM-yyyy hh:mm a')) + ' ' + LocalTime.parse('0708', DateTimeFormatter.ofPattern('HHmm'))
+try { DateTimeFormatter.ofPattern('yyyy b') } catch (IllegalArgumentException e) { println "OUT: " + e.message }
+try { LocalDate.of(2026, 1, 1).format('HH:mm') } catch (DateTimeException e) { println "OUT: " + e.message }
+### adjusters
+import java.time.*
+import java.time.temporal.*
+import static java.time.temporal.TemporalAdjusters.*
+import static java.time.DayOfWeek.*
+def d = LocalDate.of(2026, 12, 22)
+println "OUT: " + [firstDayOfMonth(), lastDayOfMonth(), firstDayOfNextMonth(), firstDayOfYear(), lastDayOfYear(), firstDayOfNextYear(), next(TUESDAY), nextOrSame(TUESDAY), next(MONDAY), previous(TUESDAY), previousOrSame(TUESDAY), previous(FRIDAY), firstInMonth(MONDAY), lastInMonth(FRIDAY), dayOfWeekInMonth(3, SUNDAY), dayOfWeekInMonth(-2, SUNDAY)].collect { d.with(it) }
+println "OUT: " + d.with(MONDAY) + d.with(ChronoField.DAY_OF_MONTH, 3) + ' ' + [ChronoField.DAY_OF_WEEK, ChronoField.EPOCH_DAY, ChronoField.YEAR, IsoFields.QUARTER_OF_YEAR, IsoFields.WEEK_OF_WEEK_BASED_YEAR].collect { d.get(it == ChronoField.EPOCH_DAY ? ChronoField.MONTH_OF_YEAR : it) } + ' ' + LocalDateTime.of(2026, 1, 15, 9, 0).with(lastDayOfMonth()) + ' ' + LocalDate.of(2027, 1, 1).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+try { d.get(ChronoField.HOUR_OF_DAY) } catch (UnsupportedTemporalTypeException e) { println "OUT: " + e.message }
+try { d.plus(1, ChronoUnit.HOURS) } catch (UnsupportedTemporalTypeException e) { println "OUT: " + e.message }
+### types_and_overloads
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Duration
+class Task { String name; LocalDate due; Duration effort
+    boolean late(LocalDate today) { due < today }
+    static String kind(LocalDate d) { 'date' }
+    static String kind(LocalDateTime d) { 'time' }
+    static String kind(Object o) { 'other' } }
+def t = new Task(name: 'a', due: LocalDate.of(2026, 12, 22), effort: Duration.ofMinutes(30))
+println "OUT: " + t.late(LocalDate.of(2027, 1, 1)) + ' ' + Task.kind(t.due) + Task.kind(t.due.atStartOfDay()) + Task.kind(5) + ' ' + (t.due instanceof LocalDate) + (t.due instanceof LocalDateTime) + ' ' + t.due.plusDays(1).dayOfWeek
+println "OUT: " + ((LocalDate) t.due).year + ' ' + t.due?.format('d MMM') + ' ' + [t, new Task(due: LocalDate.of(2025, 1, 1))].sort { it.due }*.due + ' ' + java.time.LocalDate.of(2026, 1, 2) + ' ' + LocalDate.now().isAfter(LocalDate.of(2024, 1, 1))
+### clock_and_now
+import java.time.*
+def c = Clock.fixed(Instant.parse('2026-12-22T10:15:30Z'), ZoneOffset.UTC)
+println "OUT: " + LocalDate.now(c) + LocalDateTime.now(c) + ' ' + Instant.now(c) + ' ' + c.millis() + ' ' + ZonedDateTime.now(c) + ' ' + Year.now(c) + YearMonth.now(c) + LocalTime.now(c) + Clock.offset(c, Duration.ofHours(1)).instant()
+def n = Instant.now(); println "OUT: " + (Duration.between(n, Instant.now()).toMinutes() == 0) + (LocalDateTime.now() <= LocalDateTime.now().plusSeconds(1)) + (Math.abs(new Date().time - n.toEpochMilli()) < 60000)
+### date_json
+import groovy.json.JsonOutput
+import java.time.*
+println "OUT: " + JsonOutput.toJson([d: new Date(0)])
+### sweep_dates
+import java.time.*
+import java.time.temporal.*
+long seed = 7; def rnd = { int n -> seed = (seed * 16807L) % 2147483647L; (int) (seed % n) }
+def units = [ChronoUnit.DAYS, ChronoUnit.WEEKS, ChronoUnit.MONTHS, ChronoUnit.YEARS, ChronoUnit.DECADES]
+def out = []
+300.times {
+    def a = LocalDate.of(1600 + rnd(800), 1 + rnd(12), 1 + rnd(28)), b = a.plusDays(rnd(4000) - 2000), u = units[rnd(5)], n = rnd(60) - 30
+    out << [a.plus(n, u), u.between(a, b), Period.between(a, b), a + Period.between(a, b), a.dayOfWeek.value, a.dayOfYear, a.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR), a.get(IsoFields.WEEK_BASED_YEAR), a.lengthOfMonth(), LocalDate.ofEpochDay(a.toEpochDay()) == a, a.withDayOfYear(1 + rnd(365)), b - a].join(',')
+}
+out.collate(20).each { println "OUT: " + it.join(' ') }
+### sweep_times
+import java.time.*
+import java.time.temporal.*
+long seed = 11; def rnd = { int n -> seed = (seed * 16807L) % 2147483647L; (int) (seed % n) }
+def units = [ChronoUnit.MICROS, ChronoUnit.MILLIS, ChronoUnit.SECONDS, ChronoUnit.MINUTES, ChronoUnit.HOURS, ChronoUnit.HALF_DAYS, ChronoUnit.DAYS, ChronoUnit.WEEKS, ChronoUnit.MONTHS]
+def out = []
+300.times {
+    def a = LocalDateTime.of(1900 + rnd(200), 1 + rnd(12), 1 + rnd(28), rnd(24), rnd(60), rnd(60), rnd(1000) * 1000000), b = a.plusSeconds(rnd(9000000) - 4500000).plusNanos(rnd(1000000000)), u = units[rnd(9)], n = rnd(2000) - 1000
+    if (u == ChronoUnit.HALF_DAYS) n = n % 200     // LocalDateTime.plus is wrong from 256 half-days on, in the JDK itself
+    def d = Duration.between(a, b), o = a.atOffset(ZoneOffset.ofTotalSeconds((rnd(48) - 24) * 1800))
+    out << [a.plus(n, u), u.between(a, b), d, d.negated(), Duration.parse(d.toString()) == d, d.toMillis(), d.dividedBy(7), d.toHoursPart(), a.toLocalTime().plus(n, units[rnd(6)]), o.toInstant(), o.withOffsetSameInstant(ZoneOffset.UTC), LocalDateTime.parse(a.toString()) == a].join(',')
+}
+out.collate(20).each { println "OUT: " + it.join(' ') }
+### sweep_date_patterns
+long seed = 5; def rnd = { int n -> seed = (seed * 16807L) % 2147483647L; (int) (seed % n) }
+def ps = ['yyyy-MM-dd HH:mm:ss.SSS', 'EEE d MMM yy h:mm a', 'EEEE dd MMMM yyyy KK:mm:ss a', 'D yyyy kk:mm', "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", 'yyyyMMddHHmmss', 'YYYY-w-W-F-u G']
+def out = []
+300.times {
+    def d = new Date(4102444800000L - rnd(2000000000) * 2500L), p = ps[rnd(7)], t = d.format(p)
+    out << t + '=' + (p.contains('w') ? '' : Date.parse(p, t).time) + ',' + (d + rnd(500)).time + ',' + (d - Date.parse('yyyy-MM-dd', '2026-01-01'))
+}
+out.collate(20).each { println "OUT: " + it.join(' ') }
+### static_star_constants
+import static java.time.DayOfWeek.*
+import static java.lang.Math.*
+println "OUT: " + [MONDAY, SUNDAY.value, abs(-3), PI > 3]
+class A { def f() { [TUESDAY].collect { it.next() } } }
+println "OUT: " + new A().f()
+### own_class_named_like_java_time
+class Period { String name; String toString() { "P($name)" } }
+class Duration { int n }
+println "OUT: " + new Period(name: 'x') + new Duration(n: 3).n

@@ -1,5 +1,5 @@
 // GroovES runtime (no grooscript gs.*; iOS 13.0 / old-WebView safe). $v guards against an older copy already on the page.
-var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
+var D$ = (typeof D$ !== 'undefined' && D$.$v >= 4) ? D$ : (function(){
   var isArr = Array.isArray;
   function isPlain(x){ if (x == null || typeof x !== 'object') return false;
     var p = Object.getPrototypeOf(x); return p === Object.prototype || p === null; }
@@ -178,13 +178,13 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     ConcurrentModificationException:'RuntimeException', NoSuchElementException:'RuntimeException', SecurityException:'RuntimeException',
     NumberFormatException:'IllegalArgumentException', ArrayIndexOutOfBoundsException:'IndexOutOfBoundsException',
     StringIndexOutOfBoundsException:'IndexOutOfBoundsException', IOException:'Exception', FileNotFoundException:'IOException',
-    InterruptedException:'Exception', TimeoutException:'Exception', CloneNotSupportedException:'Exception', ParseException:'Exception',
+    InterruptedException:'Exception', TimeoutException:'Exception', CloneNotSupportedException:'Exception', ParseException:'Exception', DateTimeException:'RuntimeException', DateTimeParseException:'DateTimeException', UnsupportedTemporalTypeException:'DateTimeException', ZoneRulesException:'DateTimeException',
     GroovyRuntimeException:'RuntimeException', MissingMethodException:'GroovyRuntimeException', MissingPropertyException:'GroovyRuntimeException',
     GroovyCastException:'ClassCastException', ReadOnlyPropertyException:'MissingPropertyException', Error:'Throwable', AssertionError:'Error', PowerAssertionError:'AssertionError',
     VirtualMachineError:'Error', StackOverflowError:'VirtualMachineError', OutOfMemoryError:'VirtualMachineError', LinkageError:'Error',
     NoSuchMethodError:'LinkageError', NoSuchFieldError:'LinkageError', NotImplementedError:'Error' };
   var EXPKG = { IOException:'java.io.', FileNotFoundException:'java.io.', NoSuchElementException:'java.util.',
-    ConcurrentModificationException:'java.util.', TimeoutException:'java.util.concurrent.', ParseException:'java.text.',
+    ConcurrentModificationException:'java.util.', TimeoutException:'java.util.concurrent.', ParseException:'java.text.', DateTimeException:'java.time.', DateTimeParseException:'java.time.format.', UnsupportedTemporalTypeException:'java.time.temporal.', ZoneRulesException:'java.time.zone.',
     GroovyRuntimeException:'groovy.lang.', MissingMethodException:'groovy.lang.', MissingPropertyException:'groovy.lang.',
     ReadOnlyPropertyException:'groovy.lang.', GroovyCastException:'org.codehaus.groovy.runtime.typehandling.', PowerAssertionError:'org.codehaus.groovy.runtime.powerassert.' };
   var hasOwn = Object.prototype.hasOwnProperty;
@@ -390,6 +390,145 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       if (typeof o === 'string' && (p === 'chars' || p === 'bytes' || p === 'empty' || p === 'blank')) return D.bgdk(o, p === 'chars' || p === 'bytes' ? p : 'is' + D.capitalize(p), []);
       if (D.$xp) return D.$xp(o, p); }
     return v; }
+  // ---- Date patterns, read as Java reads them: java.text.SimpleDateFormat for Date, and java.time's
+  // DateTimeFormatter where `j` is set, whose letters differ in places. A pattern is a list of literals,
+  // {c: letter, n: count} and {opt: [...]}. A date is its fields: y M d H m s n (nanoseconds) off (seconds) id (zone).
+  var MONTHS = 'January,February,March,April,May,June,July,August,September,October,November,December'.split(',');
+  var DAYS = 'Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday'.split(',');
+  var FLD = { y: 'YearOfEra', M: 'MonthOfYear', d: 'DayOfMonth', H: 'HourOfDay', m: 'MinuteOfHour', s: 'SecondOfMinute', n: 'NanoOfSecond', off: 'OffsetSeconds', id: 'ZoneId' };
+  function raise(n, m){ throw new (exc(n))(m); }
+  function pad(n, w){ var t = String(Math.abs(n)); while (t.length < w) t = '0' + t; return (n < 0 ? '-' : '') + t; }
+  // Days since 1970-01-01 of a date in the ISO calendar.
+  function epochDay(y, m, d){ if (m <= 2) y--; var era = Math.floor(y / 400), yoe = y - era * 400, doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468; }
+  function weekday(e){ return ((e + 4) % 7 + 7) % 7; }   // 0 is Sunday
+  var DPAT = new Map();
+  function datePattern(p, j){ p = String(p); var key = (j ? 'j' : 's') + p, top = [], out = top, up = [], i = 0, k, c;
+    if (DPAT.has(key)) return DPAT.get(key);
+    function lit(t){ if (typeof out[out.length - 1] === 'string') out[out.length - 1] += t; else out.push(t); }
+    while (i < p.length) { c = p.charAt(i);
+      if (c === "'") { if (p.charAt(i + 1) === "'") { lit("'"); i += 2; continue; }
+        for (k = i + 1; ; k++) { if (k >= p.length) raise('IllegalArgumentException', j ? 'Pattern ends with an incomplete string literal: ' + p : 'Unterminated quote');
+          if (p.charAt(k) !== "'") lit(p.charAt(k)); else if (p.charAt(k + 1) === "'") { lit("'"); k++; } else break; }
+        i = k + 1; continue; }
+      if (/[A-Za-z]/.test(c)) { for (k = i; p.charAt(k) === c; k++);
+        if ((j ? 'GuyDMLdQqYwWEecFahKkHmsSAnNVvzOXxZ' : 'GyYMLwWDdFEuaHkKhmsSzZX').indexOf(c) < 0) raise('IllegalArgumentException', j ? 'Unknown pattern letter: ' + c : "Illegal pattern character '" + c + "'");
+        out.push({ c: c, n: k - i }); i = k; continue; }
+      if (j && c === '[') { var o = { opt: [] }; out.push(o); up.push(out); out = o.opt; }
+      else if (j && c === ']') { if (!up.length) raise('IllegalArgumentException', 'Pattern invalid as it contains ] without previous ['); out = up.pop(); }
+      else lit(c);
+      i++; }
+    if (DPAT.size > 500) DPAT.clear();
+    DPAT.set(key, top); return top; }
+  function offsetText(sec, colon, parts){ var a = Math.abs(sec), h = Math.floor(a / 3600), m = Math.floor(a / 60) % 60, x = a % 60, q = colon ? ':' : '';
+    return (sec < 0 ? '-' : '+') + pad(h, 2) + (parts > 1 || (parts === 1 && m) ? q + pad(m, 2) : '') + (parts > 2 && x ? q + pad(x, 2) : ''); }
+  function zoneName(g, long){ if (/^(UTC|GMT|Z|UT)$/.test(g.id)) return g.id === 'Z' ? 'Z' : long ? (g.id === 'GMT' ? 'Greenwich Mean Time' : 'Coordinated Universal Time') : g.id;
+    if (typeof Intl !== 'undefined' && g.at !== undefined && !/^[+-]/.test(g.id || '')) { var o = { timeZoneName: long ? 'long' : 'short' }; if (g.id) o.timeZone = g.id;
+      var ps = new Intl.DateTimeFormat('en-US', o).formatToParts(new Date(g.at)).filter(function(x){ return x.type === 'timeZoneName'; }); if (ps.length) return ps[0].value; }
+    return g.id || (g.off ? 'GMT' + offsetText(g.off, true, 2) : 'UTC'); }
+  function dateOut(pat, g, j){ var out = '';
+    function f(k){ if (g[k] === undefined) raise('UnsupportedTemporalTypeException', 'Unsupported field: ' + FLD[k]); return g[k]; }
+    function name(t, n){ return n < 4 ? t.slice(0, 3) : n === 5 && j ? t.charAt(0) : t; }
+    function yearText(y, n){ return n === 2 ? pad(((y % 100) + 100) % 100, 2) : (j && n > 3 && y > 9999 ? '+' : '') + pad(y, n); }
+    function jan1(y){ return weekday(epochDay(y, 1, 1)); }
+    function doy(){ return epochDay(f('y'), f('M'), f('d')) - epochDay(g.y, 1, 1) + 1; }
+    function field(c, n){ var x, w;
+      switch (c) {
+        case 'y': x = f('y'); return yearText(x > 0 ? x : 1 - x, n);
+        case 'u': return j ? yearText(f('y'), n) : pad(weekday(epochDay(g.y, g.M, g.d)) || 7, n);
+        // weeks start on Sunday and the one holding 1 January is the first, as they do in en-US
+        case 'Y': case 'w': x = doy(); w = Math.floor((x - 1 + jan1(g.y)) / 7) + 1; var next = w > 52 && x + 6 - weekday(epochDay(g.y, g.M, g.d)) > epochDay(g.y + 1, 1, 1) - epochDay(g.y, 1, 1);
+          return c === 'w' ? pad(next ? 1 : w, n) : yearText(next ? g.y + 1 : g.y, n);
+        case 'W': return pad(Math.floor((f('d') - 1 + weekday(epochDay(f('y'), f('M'), 1))) / 7) + 1, n);
+        case 'F': return pad(Math.ceil(f('d') / 7), n);
+        case 'M': case 'L': return n < 3 ? pad(f('M'), n) : name(MONTHS[f('M') - 1], n);
+        case 'Q': case 'q': x = Math.ceil(f('M') / 3); return n < 3 ? pad(x, n) : n === 3 ? 'Q' + x : n === 4 ? x + ['st', 'nd', 'rd', 'th'][x - 1] + ' quarter' : String(x);
+        case 'd': return pad(f('d'), n); case 'D': return pad(doy(), n);
+        case 'E': return name(DAYS[weekday(epochDay(f('y'), f('M'), f('d')))], n);
+        case 'e': case 'c': x = weekday(epochDay(f('y'), f('M'), f('d'))); return n < 3 ? pad(x + 1, n) : name(DAYS[x], n);
+        case 'G': x = f('y') > 0; return j && n === 4 ? (x ? 'Anno Domini' : 'Before Christ') : j && n === 5 ? (x ? 'A' : 'B') : x ? 'AD' : 'BC';
+        case 'a': return f('H') < 12 ? 'AM' : 'PM';
+        case 'H': return pad(f('H'), n); case 'k': return pad(f('H') || 24, n); case 'K': return pad(f('H') % 12, n); case 'h': return pad(f('H') % 12 || 12, n);
+        case 'm': return pad(f('m'), n); case 's': return pad(f('s'), n); case 'n': return pad(f('n'), n);
+        case 'S': return j ? pad(f('n'), 9).slice(0, n) : pad(Math.floor(g.n / 1e6), n);
+        case 'A': return pad((f('H') * 3600 + g.m * 60 + g.s) * 1000 + Math.floor(g.n / 1e6), n); case 'N': return pad((f('H') * 3600 + g.m * 60 + g.s) * 1e9 + g.n, n);
+        case '$F': x = f('n'); return x ? '.' + pad(x, 9).replace(/0+$/, '') : '';
+        case '$V': if (/^([+-]|Z$)/.test(f('id'))) raise('UnsupportedTemporalTypeException', 'Unsupported field: ZoneRegionId'); return g.id;
+        case '$G': return f('off') ? offsetText(g.off, false, 2) : 'GMT';
+        case 'X': if (f('off') === 0) return 'Z'; case 'x': return offsetText(f('off'), n === 3 || n === 5, n === 1 ? (j ? 1 : 0) : n > 3 ? 3 : 2);
+        case 'Z': x = f('off'); return !j || n < 4 ? offsetText(x, false, 2) : n === 4 ? (x ? 'GMT' + offsetText(x, true, 2) : 'GMT') : x ? offsetText(x, true, 3) : 'Z';
+        case 'O': x = f('off'); return 'GMT' + (!x ? '' : n === 4 ? offsetText(x, true, 2) : offsetText(x, true, 1).replace(/^(.)0/, '$1'));
+        case 'V': return f('id'); case 'z': case 'v': if (j) f('id'); return zoneName(g, n > 3);
+      } }
+    for (var i = 0; i < pat.length; i++) { var t = pat[i];
+      if (typeof t === 'string') out += t;
+      else if (t.opt) { try { out += dateOut(t.opt, g, j); } catch (e) { if (!excIsa(e, 'UnsupportedTemporalTypeException')) throw e; } }
+      else out += field(t.c, t.n); }
+    return out; }
+  function isNumField(t){ return t !== undefined && typeof t === 'object' && !t.opt && ('ML'.indexOf(t.c) >= 0 ? t.n < 3 : 'yuYDdHkKhmsSwWFnNA'.indexOf(t.c) >= 0); }
+  // Reads text into the fields of g from position i. Answers the position after it, or -1 - the position that does not fit.
+  function dateIn(pat, s, i, g, j){
+    function word(list, n){ for (var len = 0; len < 2; len++) for (var k = 0; k < list.length; k++) { var w = len ? list[k].slice(0, 3) : list[k], got = s.substr(i, w.length);
+        if (j && (n > 3) !== !len) continue;
+        if (j ? got === w : got.toLowerCase() === w.toLowerCase()) { i += w.length; return k; } }
+      return -1; }
+    for (var q = 0; q < pat.length; q++) { var t = pat[q], c = t.c, n = t.n, m, v, st = i;
+      if (typeof t === 'string') { if (s.substr(i, t.length) !== t) { for (v = 0; s.charAt(i + v) === t.charAt(v); v++); return -1 - (j ? i + (t.length > 1 ? 0 : v) : i + v); } i += t.length; continue; }
+      if (t.opt) { var copy = Object.assign({}, g), r = dateIn(t.opt, s, i, copy, j); if (r >= 0) { Object.assign(g, copy); i = r; } continue; }
+      if (isNumField(t)) {
+        if (!j) while (/[ \t]/.test(s.charAt(i))) i++;
+        m = /^\d*/.exec(s.slice(i))[0]; var w = m.length, follow = 0;
+        for (v = q + 1; isNumField(pat[v]); v++) follow += pat[v].n;
+        if (!j) { if (follow) w = Math.min(w, n); }
+        else if ((n === 1 || ((c === 'y' || c === 'u') && n > 2)) && !(c === 'S')) { w = Math.min(w - follow, n === 1 && 'yu'.indexOf(c) < 0 && !follow ? 2 + (c === 'D' ? 1 : 0) + (c === 'n' ? 7 : 0) : 19); if (w < n || (n === 4 && w > 4 && s.charAt(i - 1) !== '+')) w = 0; }
+        else w = w < n ? 0 : n;
+        if (w <= 0) return -1 - st;
+        m = m.slice(0, w); v = parseInt(m, 10); i += w;
+        if (c === 'S') g.n = j ? parseInt((m + '00000000').slice(0, 9), 10) : v * 1e6;
+        else if (c === 'y' || (c === 'u' && j)) { if (n === 2 && w === 2) { var base = j ? 2000 : new Date().getFullYear() - 80; v += Math.floor(base / 100) * 100; if (v < base) v += 100; } g.y = v; }
+        else g[c === 'L' ? 'M' : c] = v;
+        continue; }
+      switch (c) {
+        case 'M': case 'L': v = word(MONTHS, n); if (v < 0) return -1 - st; g.M = v + 1; break;
+        case 'E': case 'e': case 'c': v = word(DAYS, n); if (v < 0) return -1 - st; g.E = v; break;
+        case 'a': v = /^(am|pm)/i.exec(s.slice(i)); if (!v || (j && v[0] !== v[0].toUpperCase())) return -1 - st; g.a = v[0].toLowerCase() === 'pm' ? 1 : 0; i += 2; break;
+        case 'G': v = /^(AD|BC)/i.exec(s.slice(i)); if (!v) return -1 - st; g.G = v[0].toUpperCase() === 'AD' ? 1 : 0; i += 2; break;
+        case '$F': v = /^\.(\d{1,9})/.exec(s.slice(i)); if (!v) return -1 - st; g.n = parseInt((v[1] + '00000000').slice(0, 9), 10); i += v[0].length; break;
+        default: v = s.slice(i);
+          if ((c === 'V' || c === '$V' || ((c === 'z' || c === 'v') && j)) && (m = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+\/-]+)?/.exec(v))) { g.id = m[0]; i += m[0].length; if (/^(UTC|GMT|UT|Z)$/.test(m[0])) g.off = 0; break; }
+          m = c === 'X' || c === 'Z' && n === 5 ? /^(?:Z|([+-])(\d\d):?(\d\d)?:?(\d\d)?)/.exec(v) : /^(?:(?:GMT|UTC|UT)?([+-])(\d\d?):?(\d\d)?:?(\d\d)?|GMT|UTC|UT)/.exec(v);
+          if (!m || !m[0]) return -1 - st;
+          g.off = m[1] ? (m[1] === '-' ? -1 : 1) * (m[2] * 3600 + (m[3] || 0) * 60 + +(m[4] || 0)) : 0; i += m[0].length; } }
+    return i; }
+  // The clock fields that stand for the hour, once everything is read.
+  function hourOf(g){ if (g.H === undefined) { if (g.k !== undefined) g.H = g.k % 24; else { var h = g.h !== undefined ? g.h % 12 : g.K; if (h !== undefined && g.a !== undefined) g.H = h + 12 * g.a; else if (h !== undefined) g.h12 = h; } } return g; }
+  function dateFields(d, tz){ var at = d.getTime(), off = tz ? tz.getOffset(at) / 1000 : -d.getTimezoneOffset() * 60, u = new Date(at + off * 1000);
+    return { y: u.getUTCFullYear(), M: u.getUTCMonth() + 1, d: u.getUTCDate(), H: u.getUTCHours(), m: u.getUTCMinutes(), s: u.getUTCSeconds(), n: u.getUTCMilliseconds() * 1e6, off: off, id: tz ? tz.getID() : undefined, at: at }; }
+  // Fields to a Date, rolling over what is too large, as a lenient Java calendar does.
+  function dateOf(g, tz){ hourOf(g); var H = g.H !== undefined ? g.H : g.h12 || 0, y = g.y === undefined ? 1970 : g.G === 0 ? 1 - g.y : g.y, M = g.D !== undefined ? 1 : g.M === undefined ? 1 : g.M, day = g.D !== undefined ? g.D : g.d === undefined ? 1 : g.d;
+    if (g.off === undefined && !tz) { var r = new Date(2000, 0, 1); r.setFullYear(y, M - 1, day); r.setHours(H, g.m || 0, g.s || 0, (g.n || 0) / 1e6); return r; }
+    y += Math.floor((M - 1) / 12); M = ((M - 1) % 12 + 12) % 12 + 1;
+    var wall = ((epochDay(y, M, 1) + day - 1) * 86400 + H * 3600 + (g.m || 0) * 60 + (g.s || 0)) * 1000 + (g.n || 0) / 1e6;
+    return new Date(wall - (g.off !== undefined ? g.off * 1000 : tz.getOffset(wall - tz.getOffset(wall)))); }
+  // Whole calendar days are added, so a day in which the clocks change still counts as one.
+  function addDays(d, n){ var r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; }
+  function dayNo(d){ return epochDay(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+  // What java.util.Calendar numbers its fields, and the names Groovy's set and copyWith take.
+  var CALF = { 1: 0, 2: 1, 5: 2, 11: 3, 12: 4, 13: 5, 14: 6, year: 0, month: 1, date: 2, dayOfMonth: 2, hourOfDay: 3, minute: 4, second: 5 };
+  function setFields(d, m){ var f = [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()];
+    entries(m).forEach(function(e){ var i = CALF[e.key]; if (i === undefined) raise('IllegalArgumentException', 'Unknown calendar field: ' + str(e.key)); f[i] = e.value; });
+    d.setFullYear(f[0], f[1], f[2]); d.setHours(f[3], f[4], f[5], f[6]); return d; }
+  function dateWalk(d, to, f, step){ if (step * (to.getTime() - d.getTime()) < 0) raise('GroovyRuntimeException', 'The argument (' + str(to) + ') to ' + (step > 0 ? 'upto() cannot be earlier' : 'downto() cannot be later') + " than the value (" + str(d) + ") it's called on.");
+    for (var x = new Date(d.getTime()); step * (to.getTime() - x.getTime()) >= 0; x = addDays(x, step)) f(x); return null; }
+  // GDK methods of Date. runtime-time.js adds the ones that lead to java.time and Calendar.
+  var DATE = {
+    format: function(o, p, tz){ return D.dfmt(o, p, tz); }, clearTime: function(o){ o.setHours(0, 0, 0, 0); return o; },   // changes the date itself, as in Groovy
+    next: function(o){ return addDays(o, 1); }, previous: function(o){ return addDays(o, -1); }, plus: function(o, x){ return D.plus(o, x); }, minus: function(o, x){ return D.minus(o, x); },
+    getDateString: function(o){ return D.dfmt(o, 'dd/MM/yyyy'); }, getTimeString: function(o){ return D.dfmt(o, 'HH:mm:ss'); },
+    before: function(o, x){ return o.getTime() < (x instanceof Date ? x.getTime() : x); }, after: function(o, x){ return o.getTime() > (x instanceof Date ? x.getTime() : x); },
+    toTimestamp: function(o){ return o.getTime(); }, getTime: function(o){ return o.getTime(); },
+    set: function(o, m){ setFields(o, m); return null; }, copyWith: function(o, m){ return setFields(new Date(o.getTime()), m); }, updated: function(o, m){ return setFields(new Date(o.getTime()), m); },
+    upto: function(o, to, f){ return dateWalk(o, to, f, 1); }, downto: function(o, to, f){ return dateWalk(o, to, f, -1); } };
   // Every collection GDK helper funnels through here. JS Set/Map (Groovy HashSet/HashMap
   // ctors) MUST spread to elements -- the [c] fallback wrapped a whole Set so
   // `names.sort().collect { it.toLowerCase() }` saw the SET as the element.
@@ -596,44 +735,9 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       return s.length ? s.charAt(0).toUpperCase() + s.slice(1) : s; },
     uncapitalize: function(s){ if (s == null) return s; s = String(s);
       return s.length ? s.charAt(0).toLowerCase() + s.slice(1) : s; },
-    // Groovy GDK Date.format(pattern) -- java.text.SimpleDateFormat subset.
-    // grooscript's gs.date() attached a format() to every date IT built; GroovES emits a plain
-    // `new Date(...)`, so `date.format('dd/MM/yyyy HH:mm')` has to be answered here.
-    // SimpleDateFormat tokens, NOT moment tokens -- moment objects carry their own .format()
-    // and are taken by mc's own-method-first branch long before this fallback is reached.
-    dfmt: function(d, p){ if (d == null) return null; if (p == null) return String(d);
-      var MON = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-      var DAY = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-      function pad(n,w){ var s = String(Math.abs(n)); while (s.length < w) s = '0' + s;
-        return (n < 0 ? '-' : '') + s; }
-      var y = d.getFullYear(), M = d.getMonth(), da = d.getDate(), H = d.getHours();
-      var mi = d.getMinutes(), se = d.getSeconds(), ms = d.getMilliseconds(), dw = d.getDay();
-      var h12 = H % 12; if (h12 === 0) h12 = 12;
-      var tok = { 'yyyy': pad(y,4), 'yy': pad(y % 100,2), 'y': String(y),
-        'MMMM': MON[M], 'MMM': MON[M].slice(0,3), 'MM': pad(M+1,2), 'M': String(M+1),
-        'dd': pad(da,2), 'd': String(da), 'EEEE': DAY[dw], 'EEE': DAY[dw].slice(0,3),
-        'HH': pad(H,2), 'H': String(H), 'hh': pad(h12,2), 'h': String(h12),
-        'mm': pad(mi,2), 'm': String(mi), 'ss': pad(se,2), 's': String(se),
-        'SSS': pad(ms,3), 'S': String(ms), 'a': (H < 12 ? 'AM' : 'PM') };
-      var out = '', i = 0, s = String(p);
-      while (i < s.length) {
-        var c = s.charAt(i);
-        if (c === "'") {                       // SimpleDateFormat quoted literal ('' = one quote)
-          if (s.charAt(i+1) === "'") { out += "'"; i += 2; continue; }
-          var e = s.indexOf("'", i+1);
-          if (e === -1) { out += s.slice(i+1); break; }
-          out += s.slice(i+1, e); i = e + 1; continue;
-        }
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-          var j = i; while (j < s.length && s.charAt(j) === c) j++;   // longest run of one letter
-          var m = s.slice(i, j);
-          while (m.length > 0 && tok[m] === undefined) m = m.slice(0, m.length - 1);
-          if (m.length > 0) { out += tok[m]; i += m.length; continue; }
-          out += s.slice(i, j); i = j; continue;                      // unknown letter: passthrough
-        }
-        out += c; i++;
-      }
-      return out; },
+    // Date.format(pattern): the pattern letters of java.text.SimpleDateFormat. An object with a format()
+    // of its own answers through that, long before this.
+    dfmt: function(d, p, tz){ if (d == null) return null; return p == null || d.getTime() !== d.getTime() ? String(d) : dateOut(datePattern(p), dateFields(d, tz)); },
     // Groovy `+`: list+list concat / list+elem append / map+map merge / Set union;
     // numbers & strings fall through to JS + (fast path first):
     // `["all"] + names.sort()` would string-coerce under raw JS +.
@@ -649,7 +753,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       // "a" + null stays "anull"; Dates and gs maps fall to str's String(x) tail unchanged.
       if (typeof a === 'string') return a + (b === undefined ? 'null' : ((b === null || typeof b !== 'object') ? b : str(b)));
       // Groovy Date + int = plus N DAYS. Raw JS `+` string-concats a Date.
-      if (a instanceof Date && typeof b === 'number') return new Date(a.getTime() + b * 86400000);
+      if (a instanceof Date) { if (typeof b === 'number') return addDays(a, b); if (b !== null && typeof b === 'object' && typeof b.$addTo === 'function') return b.$addTo(a, 1); }
       if (isArr(a)) return a.concat(isArr(b) ? b : (b instanceof Set ? Array.from(b) : [b]));
       if (a instanceof Set) { var s = new Set(a);
         if (isArr(b) || b instanceof Set) { (isArr(b) ? b : Array.from(b)).forEach(function(v){ setAdd(s, v); }); }
@@ -673,9 +777,8 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     minus: function(a,b){
       if (typeof a === 'number' && typeof b === 'number') return fix(a - b);
       if (opOv(a,'minus')) return a.minus(b);
-      if (a instanceof Date) return (b instanceof Date)
-        ? Math.round((a.getTime() - b.getTime()) / 86400000)
-        : new Date(a.getTime() - b * 86400000);
+      if (a instanceof Date) { if (D.$x) { var hm = D.$x(a, 'minus', [b]); if (hm) return hm.v; }
+        return b instanceof Date ? dayNo(a) - dayNo(b) : b !== null && typeof b === 'object' && typeof b.$addTo === 'function' ? b.$addTo(a, -1) : addDays(a, -b); }
       if (typeof a === 'string') return (b == null) ? a : a.replace(String(b), '');
       if (isArr(a)) { var rm = isArr(b) ? b : [b];
         return a.filter(function(v){ return !rm.some(function(w){ return eq(v,w); }); }); }
@@ -697,39 +800,10 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       if (isArr(a) && typeof b === 'number') { var r = [];
         for (var i = 0; i < b; i++) r = r.concat(a); return r; }
       return a * b; },
-    // Groovy Date.parse(pattern, text) -- SimpleDateFormat subset, mirrors dfmt's tokens.
-    // JS Date.parse IGNORES a 2nd arg and returns millis, so the static form was silently
-    // wrong before routing here.
-    dparse: function(p, s){ if (p == null || s == null) return null;
-      var y = 1970, M = 0, d = 1, H = 0, mi = 0, se = 0;
-      var i = 0, j = 0, ps = String(p), ss = String(s);
-      function num(w){ var st = j, k = 0;
-        while (j < ss.length && k < w && ss.charAt(j) >= '0' && ss.charAt(j) <= '9') { j++; k++; }
-        var v = parseInt(ss.slice(st, j), 10); return isNaN(v) ? 0 : v; }
-      while (i < ps.length) {
-        var c = ps.charAt(i);
-        if (c === "'") {                                  // quoted literal, e.g. yyyy-MM-dd'T'HH:mm
-          if (ps.charAt(i+1) === "'") { j++; i += 2; continue; }
-          var e = ps.indexOf("'", i+1);
-          var lit = (e === -1) ? ps.slice(i+1) : ps.slice(i+1, e);
-          j += lit.length; i = (e === -1) ? ps.length : e + 1; continue;
-        }
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-          var k2 = i; while (k2 < ps.length && ps.charAt(k2) === c) k2++;
-          var w = k2 - i;
-          if (c === 'y') { y = num(w > 2 ? 4 : 2); if (w <= 2) y += (y < 70 ? 2000 : 1900); }
-          else if (c === 'M') { M = num(w) - 1; }
-          else if (c === 'd') { d = num(w); }
-          else if (c === 'H' || c === 'h') { H = num(w); }
-          else if (c === 'm') { mi = num(w); }
-          else if (c === 's') { se = num(w); }
-          else if (c === 'S') { num(w); }
-          else { j += w; }                                // unsupported field: skip same width
-          i = k2; continue;
-        }
-        i++; j++;                                          // literal separator
-      }
-      return new Date(y, M, d, H, mi, se); },
+    // Date.parse(pattern, text). JavaScript's own Date.parse ignores a second argument and answers milliseconds.
+    dparse: function(p, t, tz){ if (p == null || t == null) return null; var g = {};
+      if (dateIn(datePattern(p), String(t), 0, g) < 0) raise('ParseException', 'Unparseable date: "' + t + '"');
+      return dateOf(g, tz); },
     // GDK methods Groovy puts on JS BUILT-INS. grooscript shipped these by returning AUGMENTED
     // objects (gs.date() carried format()); GroovES returns the bare built-in, so they live here and
     // are reached from mc AFTER own-method/static/methodMissing -- a receiver with its own
@@ -781,20 +855,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
         if (typeof o === 'string' || Array.isArray(o)) return o.length === 0;
         if (o instanceof Map || o instanceof Set) return o.size === 0;
         if (o && typeof o === 'object') return Object.keys(o).length === 0; }
-      if (o instanceof Date) {
-        if (n === 'format') return D.dfmt(y && y.shift ? y.shift(o) : o, x);
-        if (n === 'clearTime') { o.setHours(0,0,0,0); return o; }   // Groovy MUTATES and returns it
-        if (n === 'next') return new Date(o.getTime() + 86400000);
-        if (n === 'previous') return new Date(o.getTime() - 86400000);
-        if (n === 'plus') return D.plus(o, x);
-        if (n === 'minus') return D.minus(o, x);
-        if (n === 'getDateString') return D.dfmt(o, 'dd/MM/yyyy');
-        if (n === 'getTimeString') return D.dfmt(o, 'HH:mm:ss');
-        if (n === 'before') return o.getTime() < (x instanceof Date ? x.getTime() : x);
-        if (n === 'after') return o.getTime() > (x instanceof Date ? x.getTime() : x);
-        if (n === 'toTimestamp' || n === 'getTime') return o.getTime();
-        return undefined;
-      }
+      if (o instanceof Date) return ext(DATE, o, n, a);
       if (typeof o === 'number') {
         if (n === 'abs') return Math.abs(o);
         if (n === 'intdiv') return Math.trunc(o / x);
@@ -999,9 +1060,9 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       // so this arrives as D$.mc(Date,'parse',[...]) -- and JS Date.parse IS a real function,
       // so own-method-first below would take it and silently ignore the 2nd arg (-> NaN).
       // Must be intercepted BEFORE that branch.
-      if (o === Date && n === 'parse' && a && a.length >= 2) return D.dparse(a[0], a[1]);
+      if (o === Date && n === 'parse' && a && a.length >= 2) return D.dparse(a[0], a[1], a[2]);
       if (o === String && a && a.length) {
-        if (n === 'format') return D.fmt(a[0], a.slice(1));
+        if (n === 'format') { if (a[0] !== null && typeof a[0] === 'object' && a[0].$tag) a = a.slice(1); return D.fmt(a[0], a.slice(1)); }   // a Locale may come first
         if (n === 'valueOf') return str(a[0]);
         if (n === 'join') return toArr(a.length === 2 && typeof a[1] === 'object' ? a[1] : a.slice(1)).map(str).join(a[0]); }
       // Same trap as Date.parse: these EXIST on JS strings, so own-method-first would take
@@ -1181,6 +1242,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     // o[k] = v: a negative index counts from the end of a list, and a class may define putAt.
     putAt: function(o,k,v){ if (o == null) throw new TypeError('Cannot set ' + k + ' on null');
       if (IMM !== null) chk(o);
+      if (o instanceof Date && DATE.putAt && typeof k === 'number') { DATE.putAt(o, k, v); return v; }
       if (isArr(o)) { if (typeof k === 'number') { if (k < 0) k += o.length; while (o.length < k) o.push(null); } o[k] = v; return v; }
       if (isPlain(o)) return put(o, k, v);
       if (opOv(o,'putAt')) { o.putAt(k, v); return v; }
@@ -1188,6 +1250,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       o[k] = v; return v; },
     getAt: function(c,i){ if (c == null) return null;
       if (opOv(c,'getAt')) return c.getAt(i);
+      if (c instanceof Date && DATE.getAt) return DATE.getAt(c, i);
       if (isArr(i) && (isArr(c) || typeof c === 'string')) return i.map(function(j){ return D.getAt(c, j); });
       if (typeof i === 'number') {
         if (typeof c === 'string') { var si = i < 0 ? c.length + i : i; return c.charAt(si); }
@@ -1305,7 +1368,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
       if (typeof c === 'object' && !isPlain(c) && typeof c.isCase === 'function') return truthy(c.isCase(v));
       if (isPlain(c)) return truthy(c[v]);
       return eq(c, v); },
-    exc: exc, J: J, $v: 3,
+    exc: exc, J: J, $v: 4,
     fail: function(line, m){ return new (exc('AssertionError'))((m === undefined ? '' : str(m) + '. ') + 'Assertion failed at line ' + line); },
     // Conversions: `x as T`, `(T) x`, and the value a typed declaration stores.
     asInt: function(x, cast){ if (x == null) return null; if (typeof x === 'number') return Math.trunc(x);
@@ -1386,6 +1449,9 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     // `import static T.*`: the function a bare name stands for.
     simp: function(n, fn, types){ if (fn) return fn;
       for (var i = 0; i < types.length; i++) if (types[i] != null && typeof types[i][n] === 'function') return types[i][n].bind(types[i]);
+      throw new ReferenceError(n + ' is not defined'); },
+    // the same for a constant
+    simv: function(n, v, types){ if (v !== undefined) return v; for (var i = 0; i < types.length; i++) if (types[i] != null && types[i][n] !== undefined) return types[i][n];
       throw new ReferenceError(n + ' is not defined'); },
     inner: function(outer, mk){ var prev = D.$o; D.$o = outer; try { return mk(); } finally { D.$o = prev; } },
     takeOuter: function(){ var o = D.$o; D.$o = null; return o === undefined ? null : o; },
@@ -1510,7 +1576,7 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     size: function(x){ if (x == null) return null; if (own(x,'size')) return ownCall(x,'size',arguments);
       if (typeof x === 'string' || isArr(x)) return x.length;
       if (x instanceof Set || x instanceof Map) return x.size;
-      if (typeof x === 'object') return Object.keys(x).length; return 0; },
+      if (typeof x === 'object') return typeof x.length === 'function' ? x.length() : Object.keys(x).length; return 0; },
     each: function(c,f){ if (c == null) return c; if (own(c,'each')) return ownCall(c,'each',arguments);
       if (isArr(c) || typeof c === 'string') { toArr(c).forEach(function(v,i){ call1(f,v,i); }); return c; }
       if (isPlain(c)) { entries(c).forEach(function(e,i){ callE(f,e,i); }); return c; }
@@ -1727,7 +1793,8 @@ var D$ = (typeof D$ !== 'undefined' && D$.$v >= 3) ? D$ : (function(){
     clsOf: clsOf,
     // What the optional runtime modules build on.
     $r: { exc: exc, str: str, eq: eq, eqList: eqList, cmp: cmp, truthy: truthy, isPlain: isPlain, implementsName: implementsName, TreeSet: TreeSet, dgHas: dgHas, gp: gp, lazy: lazy, MAP: MAP, toArr: toArr, entries: entries, keysOf: keysOf, mget: mget, put: put, copyMap: copyMap, immut: immut, call1: call1, callE: callE, cmpBy: cmpBy, slice: slice, tok: tok,
-      isClass: isClass, hasOwn: hasOwn, idHash: idHash, methodsOf: methodsOf, props: props, Entry: Entry, Iter: Iter, Cls: Cls, hasStatic: hasStatic, LIST: LIST, STR: STR, STATICS: STATICS }
+      isClass: isClass, hasOwn: hasOwn, idHash: idHash, methodsOf: methodsOf, props: props, Entry: Entry, Iter: Iter, Cls: Cls, hasStatic: hasStatic, LIST: LIST, STR: STR, DATE: DATE, STATICS: STATICS, raise: raise, pad: pad, epochDay: epochDay, weekday: weekday, MONTHS: MONTHS, DAYS: DAYS,
+      datePattern: datePattern, dateOut: dateOut, dateIn: dateIn, hourOf: hourOf, dateOf: dateOf, dateFields: dateFields, setFields: setFields, offsetText: offsetText }
   };
   return D;
 })();
