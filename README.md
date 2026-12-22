@@ -101,6 +101,9 @@ the emitted JavaScript, and the two must print the same.
 - **Java library names, added to the output when used:** `Optional`, streams and `Collectors`, `JsonOutput`,
   `JsonSlurper`, `JsonBuilder`, `Tuple`, `Expando`, `Random`, `UUID`, `Base64`, `URLEncoder`, `StringJoiner`,
   `PriorityQueue`, `EnumMap`, `EnumSet`, the `Atomic` classes
+- **Dates** (1.3.0)**:** `Date` with Java's format patterns, `SimpleDateFormat`, `Calendar`, `use(TimeCategory) { 2.weeks.from.now }`,
+  and `java.time`: `LocalDate`, `LocalDateTime`, `ZonedDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter` and the rest,
+  with Groovy's operators on them
 - **Groovy 6:** `async`/`await`, `yield return` generators, `for await`, `defer`, `val`, rest and map destructuring,
   `plusAssign` and the other compound-assignment operators, nested `copyWith`, and the new GDK methods
 - `@GsNative` methods: a JavaScript body written verbatim in a block comment
@@ -121,7 +124,8 @@ JavaScript has one number type and no static types, and some differences are kep
 - Whole numbers are exact to 2^53, and an `int` does not wrap at 2^31. `1 / 0` is `Infinity`.
 - An unknown property reads as `null`, and so does an array index out of range.
 - A method that awaits returns a promise, so its caller awaits it too.
-- GINQ, `java.time`, `ConfigSlurper` and XML are not supported.
+- Dates are written in English, and a named time zone takes its rules from the browser's `Intl`.
+- GINQ, `OffsetTime`, `ConfigSlurper` and XML are not supported.
 
 `src/test` holds the evidence: about 1,800 tests, most of which run the emitted JavaScript (in QuickJS,
 inside the JVM), many of them against what real Groovy prints, plus GrooScript's own test cases.

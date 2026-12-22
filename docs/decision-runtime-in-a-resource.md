@@ -20,8 +20,13 @@ The runtime is `src/main/resources/io/github/i3soft/grooves/runtime.js`, read on
 is ordinary JavaScript: `node --check` parses it and an editor highlights it. Its comment lines
 and indentation are left out of the output.
 
-Two more files are inlined only when the program needs them: `runtime-meta.js` (AST
-transformations, categories, `metaClass`) and `runtime-java.js` (streams, `Optional`, JSON, async).
+Three more files are inlined only when the program needs them: `runtime-meta.js` (AST
+transformations, categories, `metaClass`), `runtime-java.js` (streams, `Optional`, JSON, async) and
+`runtime-time.js` (`java.time`, `SimpleDateFormat`, `Calendar`, `TimeCategory`). `Date.format` and
+`Date.parse` are in `runtime.js`, whose pattern code `runtime-time.js` uses too.
+
+A `java.time` name such as `Year` or `Period` counts as Java's only when the source imports it: a page may
+have a class of that name in another file.
 The emitter sets a flag as it writes the first thing that uses one. The line
 `// ---- program ----` ends the runtime in every output.
 

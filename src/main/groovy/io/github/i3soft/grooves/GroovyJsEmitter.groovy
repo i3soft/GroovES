@@ -103,7 +103,7 @@ class GroovyJsEmitter {
     private Map<String, String> _staticImports   // name -> the JavaScript it stands for
     private ClassNode _curRecord       // the record being emitted, when it is one
     private Map<String, Set<String>> _traitSuperRefs = [:]   // trait -> its methods some class calls as Trait.super.m()
-    private boolean _java = false, _meta = false     // which optional runtime modules the output needs
+    private boolean _java = false, _meta = false, _time = false     // which optional runtime modules the output needs
     private Set<String> _assignOps = new HashSet<String>()   // plusAssign and friends the bundle defines (Groovy 6)
     private Map<String, String> _opNames = [:]       // operator method -> its name under @OperatorRename
     private Map<String, String> _classOpNames = [:]  // the same, for the class being emitted
@@ -111,6 +111,7 @@ class GroovyJsEmitter {
     private List<Object> _tail = null                // [parameters, method name] while emitting a @TailRecursive body
     private Set<String> _warnings = new LinkedHashSet<String>()
     private Set<String> _javaImports = new HashSet<String>()   // Java types imported by name
+    private Set<String> _starPackages = new HashSet<String>()  // packages imported whole, with the dot at the end
     private List<String> _pendingVars = []   // pattern variables waiting to be declared ahead of the statement being built
     // Bundle line of the current module's line 1, minus 1. Zero when the bundle was parsed
     // as one unit; non-zero once each source FILE is parsed separately, because the source
@@ -172,6 +173,7 @@ class GroovyJsEmitter {
             userClasses.each { cn -> cn.methods.each { if (ASSIGN_METHODS.containsValue(it.name)) _assignOps << it.name } }
             if (GROOVY_MAJOR < 6) _assignOps.clear()     // before Groovy 6, x += y is always x = x.plus(y)
             modules.each { mod -> mod.imports.each { if (it.type.name ==~ /(java|javax|groovy)\..*/) _javaImports << it.type.nameWithoutPackage } }
+            modules.each { mod -> mod.starImports.each { _starPackages << it.packageName } }
             // `import static java.lang.Math.max` makes a bare max(...) mean Math.max(...).
             // Not for org.grooscript: grooscript sources import toJsObj, toJavascript and toGroovy
             // from its GrooScript class, which no page defines -- the runtime supplies those names
@@ -180,7 +182,7 @@ class GroovyJsEmitter {
             modules.each { mod ->
                 mod.staticImports.each { String alias, ImportNode imp ->
                     if (imp.type.name.startsWith('org.grooscript.')) return
-                    _staticImports[alias] = typeRef(simpleTypeName(imp.type.nameWithoutPackage)) + '.' + imp.fieldName
+                    _staticImports[alias] = staticOwner(imp) + '.' + imp.fieldName
                 }
             }
             // Script-level functions and binding variables: names every closure and class may use directly.
@@ -191,7 +193,7 @@ class GroovyJsEmitter {
             _scriptNames = new HashSet(scriptMethods*.name)
             _scriptNames.addAll(bound)
             _bindingNames = new HashSet(bound)
-            _staticStars = modules.collectMany { mod -> mod.staticStarImports.values().collect { typeRef(simpleTypeName(it.type.nameWithoutPackage)) } }
+            _staticStars = modules.collectMany { mod -> mod.staticStarImports.values().collect { staticOwner(it) } }
             _classNodesByName = [:]; _traitNames = [] as Set; _ifaceNames = [] as Set
             if (userClasses) {
                 _classNodesByName = userClasses.collectEntries { [(simpleClassName(it)): it] }
@@ -228,7 +230,7 @@ class GroovyJsEmitter {
             }
             // The optional parts of the runtime, now that it is known whether anything needs them.
             // The comment after them is where a tool that shows the output can cut the runtime off.
-            if (!_noRuntime) _sb.insert(bodyStart, (_meta ? RUNTIME_META + '\n' : '') + (_java ? RUNTIME_JAVA + '\n' : '') + PROGRAM_MARK + '\n')
+            if (!_noRuntime) _sb.insert(bodyStart, (_meta ? RUNTIME_META + '\n' : '') + (_java ? RUNTIME_JAVA + '\n' : '') + (_time ? RUNTIME_TIME + '\n' : '') + PROGRAM_MARK + '\n')
 
             def js = resolveMarks()
             long __tMap = System.currentTimeMillis()
@@ -472,7 +474,7 @@ class GroovyJsEmitter {
     }
 
     /** The whole runtime as one script, optional modules included. */
-    static String runtime() { RUNTIME_D + '\n' + RUNTIME_META + '\n' + RUNTIME_JAVA + '\n' }
+    static String runtime() { RUNTIME_D + '\n' + RUNTIME_META + '\n' + RUNTIME_JAVA + '\n' + RUNTIME_TIME + '\n' }
 
     private void emitPreamble() {
         if (!_noRuntime) _sb.append(RUNTIME_D).append('\n')
@@ -488,6 +490,7 @@ class GroovyJsEmitter {
     private static final String RUNTIME_D = loadRuntime('runtime.js')
     private static final String RUNTIME_META = loadRuntime('runtime-meta.js')
     private static final String RUNTIME_JAVA = loadRuntime('runtime-java.js')
+    private static final String RUNTIME_TIME = loadRuntime('runtime-time.js')
 
     /**
      * The runtime is plain JavaScript beside this class, read once per JVM. Its comment lines
@@ -715,6 +718,7 @@ class GroovyJsEmitter {
         List<Expression> cats = args.size() == 2 && args[0] instanceof ListExpression ? ((ListExpression) args[0]).expressions : args.subList(0, args.size() - 1)
         def list = cats.collect { Expression c ->
             def cn = (ClassNode) _classNodesByName?.get(c.text)
+            if (cn == null && simpleTypeName(c.type.nameWithoutPackage) == 'TimeCategory' || c.text in ['TimeCategory', 'groovy.time.TimeCategory']) { _time = true; return '[D$.J.TimeCategory, D$.J.TimeCategory.$m]' }
             if (cn == null) return unsupported('the category ' + c.text, c)
             def self = annOf(cn, 'Category')
             def of = self?.getMember('value')
@@ -1185,9 +1189,25 @@ class GroovyJsEmitter {
     // The ones in runtime-java.js, which goes into the output only when one is named.
     private static final Set JAVA_LIB = ['Optional','OptionalInt','OptionalLong','OptionalDouble','Stream','IntStream','LongStream','DoubleStream','Collectors',
         'PriorityQueue','StringJoiner','AtomicInteger','AtomicLong','LongAdder','AtomicReference','AtomicBoolean','UUID','Random','SecureRandom','Expando','Tuple',
-        'Tuple1','Tuple2','Tuple3','Tuple4','Tuple5','Tuple6','Tuple7','Tuple8','Tuple9','EnumMap','EnumSet','Base64','URLEncoder','URLDecoder','TimeZone',
+        'Tuple1','Tuple2','Tuple3','Tuple4','Tuple5','Tuple6','Tuple7','Tuple8','Tuple9','EnumMap','EnumSet','Base64','URLEncoder','URLDecoder',
         'JsonOutput','JsonSlurper','JsonSlurperClassic','JsonBuilder','Awaitable','SimpleEntry'] as Set
     private static final Set JAVA_LIB_METHODS = ['stream','parallelStream','encodeBase64','decodeBase64','encodeHex'] as Set
+
+    // The ones in runtime-time.js, with their package. Outside java.util, which Groovy imports by itself, a name
+    // counts only when the source imports it: Year, Period or Clock may as well be a class of the page.
+    private static final Map<String, String> TIME_LIB = [Calendar: 'java.util.', GregorianCalendar: 'java.util.', TimeZone: 'java.util.', Locale: 'java.util.',
+        SimpleDateFormat: 'java.text.', TimeCategory: 'groovy.time.', TimeDuration: 'groovy.time.', DateTimeFormatter: 'java.time.format.', FormatStyle: 'java.time.format.', TextStyle: 'java.time.format.',
+        ChronoUnit: 'java.time.temporal.', ChronoField: 'java.time.temporal.', IsoFields: 'java.time.temporal.', TemporalAdjusters: 'java.time.temporal.', Temporal: 'java.time.temporal.', TemporalAccessor: 'java.time.temporal.', TemporalAmount: 'java.time.temporal.',
+        LocalDate: 'java.time.', LocalTime: 'java.time.', LocalDateTime: 'java.time.', Instant: 'java.time.', ZoneId: 'java.time.', ZoneOffset: 'java.time.', OffsetDateTime: 'java.time.', ZonedDateTime: 'java.time.', Year: 'java.time.', YearMonth: 'java.time.',
+        MonthDay: 'java.time.', Month: 'java.time.', DayOfWeek: 'java.time.', Duration: 'java.time.', Period: 'java.time.', Clock: 'java.time.']
+    // Methods of Date that answer one of them.
+    private static final Set TIME_LIB_METHODS = ['toInstant','toLocalDate','toLocalTime','toLocalDateTime','toZonedDateTime','toOffsetDateTime','toCalendar','toYear','toYearMonth','toMonth','toMonthDay','toDayOfWeek'] as Set
+
+    /** Whether a name stands for a class of runtime-time.js here. */
+    private boolean isTimeLib(String n) {
+        def pkg = TIME_LIB[n]
+        pkg != null && (pkg == 'java.util.' || _javaImports.contains(n) || _starPackages.contains(pkg))
+    }
 
     // Collections that are one of the runtime's own under another name.
     private static final Map<String, String> COLLECTION_ALIASES = [Vector: 'ArrayList', CopyOnWriteArrayList: 'ArrayList', ConcurrentHashMap: 'LinkedHashMap', Hashtable: 'LinkedHashMap',
@@ -1199,9 +1219,17 @@ class GroovyJsEmitter {
         if (_allClassNames != null && _allClassNames.contains(n)) return n
         if (JAVA_SHIMS.contains(n)) return 'D$.J.' + n
         if (JAVA_LIB.contains(n)) { _java = true; return 'D$.J.' + n }
+        if (isTimeLib(n)) { _time = true; return 'D$.J.' + n }
         if (isExceptionName(n)) return 'D$.exc(' + jsStr(n) + ')'
         if (_javaImports.contains(n) && !JS_TYPES.contains(n)) _warnings << n + ' has no counterpart in the GroovES runtime'
         n
+    }
+
+    /** The type an {@code import static} takes from. */
+    private String staticOwner(ImportNode imp) {
+        def n = simpleTypeName(imp.type.nameWithoutPackage)
+        if (TIME_LIB[n] == imp.type.packageName + '.') { _time = true; return 'D$.J.' + n }
+        typeRef(n)
     }
 
     /** Java types whose name JavaScript gives a meaning of its own. */
@@ -1303,8 +1331,11 @@ class GroovyJsEmitter {
         if (_scriptNames != null && _scriptNames.contains(n) && !(_clDepth > 0 && _bindingNames.contains(n))) return js(n)
         if (JAVA_SHIMS.contains(n)) return 'D$.J.' + n
         if (JAVA_LIB.contains(n)) { _java = true; return 'D$.J.' + n }
+        if (isTimeLib(n)) { _time = true; return 'D$.J.' + n }
         if (_staticImports != null && _staticImports.containsKey(n)) return _staticImports.get(n)
         if (isExceptionName(n)) return 'D$.exc(' + jsStr(n) + ')'
+        // a constant of a type named by `import static T.*`
+        if (_staticStars && !_varTarget && n ==~ /[A-Z][A-Z0-9_]*/) return "D\$.simv(${jsStr(n)}, typeof ${n} !== 'undefined' ? ${n} : undefined, [${_staticStars.join(', ')}])".toString()
         null
     }
 
@@ -1592,6 +1623,7 @@ class GroovyJsEmitter {
         }
         if (_allClassNames?.contains(name)) return "(${lj} instanceof ${name})".toString()
         if (BUILTIN_TYPES.contains(name) || isExceptionName(name)) return "D\$.isa(${lj}, ${jsStr(name)})".toString()
+        if (isTimeLib(name)) return "D\$.isa(${lj}, ${jsStr(name)}, ${typeRef(name)})".toString()
         "D\$.isa(${lj}, ${jsStr(name)}, (typeof ${name} !== 'undefined' ? ${name} : null))".toString()
     }
 
@@ -1602,7 +1634,10 @@ class GroovyJsEmitter {
         def prop = e.propertyAsString
         if (prop != null && Character.isUpperCase(prop.charAt(0)) && !e.safe && !e.spreadSafe) {
             // java.math.RoundingMode, and Outer.Inner for a class nested in Outer
-            if (isPackagePath(objE)) return typeRef(prop)
+            if (isPackagePath(objE)) {
+                if (TIME_LIB[prop] == objE.text + '.') { _time = true; return 'D$.J.' + prop }
+                return typeRef(prop)
+            }
             if (objE instanceof VariableExpression && _allClassNames?.contains(prop) && _classNodesByName?.get(prop)?.outerClass != null &&
                 simpleClassName(((ClassNode) _classNodesByName.get(prop)).outerClass) == ((VariableExpression) objE).name) return prop
         }
@@ -1649,7 +1684,7 @@ class GroovyJsEmitter {
 
     /** The name of a type, used as a value. */
     private boolean isTypeExpr(Expression e) { e instanceof ClassExpression || (e instanceof VariableExpression && (isTypeName(((VariableExpression) e).name) ||
-        ((JAVA_SHIMS.contains(((VariableExpression) e).name) || JAVA_LIB.contains(((VariableExpression) e).name)) && !(_curLocals?.contains(((VariableExpression) e).name))))) }
+        ((JAVA_SHIMS.contains(((VariableExpression) e).name) || JAVA_LIB.contains(((VariableExpression) e).name) || isTimeLib(((VariableExpression) e).name)) && !(_curLocals?.contains(((VariableExpression) e).name))))) }
 
     /** {@code java.util.regex}: package names from a root no local variable has taken. */
     private boolean isPackagePath(Expression e) {
@@ -1830,7 +1865,7 @@ class GroovyJsEmitter {
             if (INT_TYPES.contains(t)) return 'D$.asInt(' + emitArgs(e.arguments) + ')'
             if (NUM_TYPES.contains(t)) return 'D$.asNum(' + emitArgs(e.arguments) + ')'
             if (t == 'String') return 'D$.newStr(' + emitArgs(e.arguments) + ')'
-            if (JAVA_SHIMS.contains(t) || JAVA_LIB.contains(t)) return 'new ' + typeRef(t) + '(' + emitArgs(e.arguments) + ')'
+            if (JAVA_SHIMS.contains(t) || JAVA_LIB.contains(t) || isTimeLib(t)) return 'new ' + typeRef(t) + '(' + emitArgs(e.arguments) + ')'
             typeRef(t)     // says so when the runtime has no such class
         }
         // named-args ctor: new Foo(a: 1) -> assign props after construct. A record has no
@@ -2033,6 +2068,7 @@ class GroovyJsEmitter {
     private String emitReceiverCall(MethodCallExpression e, String method, Expression objE, List<Expression> args) {
         String obj = emitExpr(objE)
         if (JAVA_LIB_METHODS.contains(method)) _java = true
+        if (TIME_LIB_METHODS.contains(method)) _time = true
         if (method == 'getMetaClass') _meta = true
         if (isTypeExpr(objE)) {
             def tn = objE instanceof ClassExpression ? simpleTypeName(objE.type.nameWithoutPackage) : ((VariableExpression) objE).name
@@ -2056,7 +2092,7 @@ class GroovyJsEmitter {
         // Safe-nav (a?.size()) short-circuits the WHOLE call to null in Groovy, so safe
         // calls get an IIFE null guard BEFORE the helper (helpers' null-leniency is for
         // non-safe grooscript-parity only).
-        if (GDK_ROUTED.contains(method) && !(objE instanceof ClassExpression) &&
+        if (GDK_ROUTED.contains(method) && !(objE instanceof ClassExpression) && !(args && method in ['length', 'size']) &&
             !(objE instanceof VariableExpression && (JAVA_SHIMS.contains(((VariableExpression) objE).name) || JAVA_LIB.contains(((VariableExpression) objE).name) || isTypeExpr(objE)) && !(_curLocals?.contains(((VariableExpression) objE).name)))) {
             if (method == 'getClass') return gdkCall(e.safe, obj, 'D$.cls(@R@)')
             if (method == 'toString') return gdkCall(e.safe, obj, 'D$.str(@R@)')
@@ -2171,6 +2207,7 @@ class GroovyJsEmitter {
         if (n == 'Object') return 'null'
         if (_traitNames?.contains(n) || _ifaceNames?.contains(n)) return jsStr(n)
         if (_allClassNames?.contains(n)) return '()=>' + n
+        if (isTimeLib(n)) return '()=>' + typeRef(n)
         (BUILTIN_TYPES.contains(n) || isExceptionName(n)) ? jsStr(n) : 'null'
     }
 

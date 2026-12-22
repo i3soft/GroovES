@@ -138,7 +138,7 @@ class GroovyJsEmitterParitySpec extends Specification {
 
         where:
         src                                                          | name
-        'import java.time.LocalDate\nprintln LocalDate.now()'        | 'LocalDate'
+        'import java.time.OffsetTime\nprintln OffsetTime.now()'      | 'OffsetTime'
         'class A { @Delegate java.awt.Point p }'                     | '@Delegate'
     }
 }

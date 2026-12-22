@@ -14,6 +14,6 @@ Groovy → ES6+ JavaScript transpiler, one library: `io.github.i3soft:grooves`. 
 - [[decision-groovy-oracle]]: Groovy itself decides what correct output is
 - [[decision-groovy-deviations]]: where the output differs from Groovy on purpose
 - [[decision-static-compilation]]: the emitter is `@CompileStatic`, in methods small enough for the JIT
-- [[decision-runtime-in-a-resource]]: the `D$` runtime is JavaScript files, two of them inlined only when used
+- [[decision-runtime-in-a-resource]]: the `D$` runtime is JavaScript files, three of them inlined only when used
 - [[decision-whole-number-operators]]: operators are runtime helpers, except between whole numbers
 - [[decision-source-map-marks]]: source positions travel in the emitted text and are read off the finished output

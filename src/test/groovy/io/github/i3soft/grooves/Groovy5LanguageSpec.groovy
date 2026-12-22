@@ -30,8 +30,6 @@ class Groovy5LanguageSpec extends Specification {
         gap_num_long              : 'a long above 2^53 loses its last digits',
         gap_num_bigint            : 'a BigInteger above 2^53 loses its last digits',
         gap_num_int_div           : 'a division that does not end keeps 15 digits, not the 10 of BigDecimal',
-        gap_localdate             : 'java.time is not in the runtime; the emitter warns',
-        gap_duration              : 'java.time is not in the runtime; the emitter warns',
         gap_observable_configslurper: 'ConfigSlurper is not in the runtime; the emitter warns',
         gap_exception_stack       : 'a property of a missing list element is null here; Groovy throws NullPointerException',
         gap_arith_exception       : '1 / 0 is Infinity, as in JavaScript; Groovy throws ArithmeticException',

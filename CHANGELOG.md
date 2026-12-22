@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.0
+
+**Added**
+
+- `java.time`: `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `ZoneId`, `ZoneOffset`, `OffsetDateTime`, `ZonedDateTime`,
+  `Year`, `YearMonth`, `MonthDay`, `Month`, `DayOfWeek`, `Duration`, `Period`, `Clock`, `DateTimeFormatter`, `ChronoUnit`,
+  `ChronoField`, `TemporalAdjusters`, with the operators Groovy adds (`date + 3`, `a >> b`, `a..b`, `upto`).
+- `SimpleDateFormat`, `Calendar`, `GregorianCalendar`, `Locale` (English) and `use(TimeCategory) { 2.weeks.from.now }`.
+- `Date`: `date[Calendar.YEAR]`, `set`, `copyWith`, `updated`, `upto`, `downto`, `format` and `parse` with a `TimeZone`.
+- Constants from `import static T.*`.
+
+**Fixed**
+
+- `Date.format` and `Date.parse` read every pattern letter as Java does. `YYYY` is the week year and `DD` the day of the
+  year; before, letters the runtime did not know were copied to the output.
+- `Date.parse` reads month and day names, AM/PM and time zones, and throws `ParseException` on text that does not fit.
+- `date + 1` adds a calendar day where the clocks change, and `dateA - dateB` counts calendar days.
+
 ## 1.2.0
 
 **Added**

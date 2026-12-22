@@ -108,9 +108,6 @@ if (!D$.$java) (function(D){
   R.STR.decodeBase64 = dec64; R.STR.encodeBase64 = R.LIST.encodeBase64 = enc64; R.LIST.encodeHex = function(o){ return o.map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); };
   var URLEncoder = { encode: function(s){ return encodeURIComponent(str(s)).replace(/%20/g, '+').replace(/[!'()~]/g, function(c){ return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); } };
   var URLDecoder = { decode: function(s){ return decodeURIComponent(str(s).replace(/\+/g, ' ')); } };
-  class TimeZone { constructor(id){ this.id = id; this.ID = id; } static getTimeZone(id){ return new TimeZone(id); } static getDefault(){ return new TimeZone(typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC'); } getID(){ return this.id; }
-    // The moment whose local fields read as d's fields in this zone, which is what a formatter prints.
-    shift(d){ if (/^(UTC|GMT|Z)$/.test(this.id)) return new Date(d.getTime() + d.getTimezoneOffset() * 60000); return new Date(d.toLocaleString('en-US', { timeZone: this.id })); } toString(){ return this.id; } }
 
   // ---- JSON
   function quote(s){ return JSON.stringify(s).replace(/[\u007f-\uffff]/g, function(c){ return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4); }); }
@@ -151,6 +148,6 @@ if (!D$.$java) (function(D){
 
   Object.assign(J, { Optional: Optional, OptionalInt: Optional, OptionalLong: Optional, OptionalDouble: Optional, Stream: Stream, IntStream: Num, LongStream: Num, DoubleStream: Num, Collectors: Collectors, PriorityQueue: PriorityQueue, StringJoiner: StringJoiner,
     AtomicInteger: Atomic, AtomicLong: Atomic, LongAdder: Atomic, AtomicReference: AtomicRef, AtomicBoolean: AtomicBool, UUID: UUID, Random: Random, SecureRandom: Random, Expando: Expando, Tuple: PlainTuple, EnumMap: EnumMap, EnumSet: EnumSet,
-    Base64: Base64, URLEncoder: URLEncoder, URLDecoder: URLDecoder, TimeZone: TimeZone, JsonOutput: JsonOutput, JsonSlurper: JsonSlurper, JsonSlurperClassic: JsonSlurper, JsonBuilder: JsonBuilder, Awaitable: Awaitable, SimpleEntry: R.Entry });
+    Base64: Base64, URLEncoder: URLEncoder, URLDecoder: URLDecoder, JsonOutput: JsonOutput, JsonSlurper: JsonSlurper, JsonSlurperClassic: JsonSlurper, JsonBuilder: JsonBuilder, Awaitable: Awaitable, SimpleEntry: R.Entry });
   PlainTuple.tuple = tupleOf; for (var i = 1; i <= 9; i++) J['Tuple' + i] = mkTuple;
 })(D$);
