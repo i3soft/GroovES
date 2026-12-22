@@ -5,7 +5,7 @@ import spock.lang.Specification
 import spock.lang.Unroll
 
 /**
- * The Groovy 5 language, checked against Groovy 5 itself.
+ * The Groovy language up to version 5, checked against Groovy itself: 5, or 6 when built with it.
  *
  * Every case in {@code groovy5-language.txt} is run twice -- by the Groovy this project is built
  * with, and by the emitter's JavaScript -- and the {@code OUT:} lines must be the same. The cases
@@ -26,7 +26,27 @@ class Groovy5LanguageSpec extends Specification {
         gap_string_equals_number  : "'1' == 1 is true here, as JavaScript's loose equality has it; false in Groovy",
         gap_call_on_null          : 'a method call on null returns null here; Groovy throws NullPointerException',
         gap_runtime_traits        : 'obj as Trait and obj.withTraits(Trait): a trait exists only inside the classes that implement it',
+        gap_num_overflow          : 'an int does not wrap at 2^31; JavaScript has one number type',
+        gap_num_long              : 'a long above 2^53 loses its last digits',
+        gap_num_bigint            : 'a BigInteger above 2^53 loses its last digits',
+        gap_num_int_div           : 'a division that does not end keeps 15 digits, not the 10 of BigDecimal',
+        gap_localdate             : 'java.time is not in the runtime; the emitter warns',
+        gap_duration              : 'java.time is not in the runtime; the emitter warns',
+        gap_observable_configslurper: 'ConfigSlurper is not in the runtime; the emitter warns',
+        gap_exception_stack       : 'a property of a missing list element is null here; Groovy throws NullPointerException',
+        gap_arith_exception       : '1 / 0 is Infinity, as in JavaScript; Groovy throws ArithmeticException',
+        gap_index_exception       : 'an array read out of range is null; Groovy throws ArrayIndexOutOfBoundsException',
+        gap_missing_property      : 'an unknown property reads as null; Groovy throws MissingPropertyException',
+        gap_gstring_lazy          : '"${-> x}" is evaluated once, when the string is built; Groovy evaluates it at every use',
     ]
+
+    /** Gaps that Groovy 6 closed from its side: it now does what the emitted JavaScript always did. */
+    static final Set<String> CLOSED_BY_GROOVY_6 = ['gap_string_in_string'] as Set
+
+    /** Sources Groovy 6 no longer parses: it reads `(a & b) + x` as a cast to an intersection type. */
+    static final Set<String> REJECTED_BY_GROOVY_6 = ['bitwise_ops', 'class_operators'] as Set
+
+    static final boolean GROOVY_6 = GroovySystem.version.tokenize('.')[0].toInteger() >= 6
 
     @Shared
     List<Map> cases = parse(Groovy5LanguageSpec.getResourceAsStream('/groovyjs/groovy5-language.txt').getText('UTF-8'))
@@ -61,7 +81,7 @@ class Groovy5LanguageSpec extends Specification {
         JsSandbox.outLines(jsRun.stdout) == JsSandbox.outLines(groovyRun.stdout)
 
         where:
-        c << cases.findAll { !KNOWN_GAPS.containsKey(it.name) }
+        c << cases.findAll { !KNOWN_GAPS.containsKey(it.name) && !(GROOVY_6 && it.name in REJECTED_BY_GROOVY_6) }
         name = c.name
     }
 
@@ -78,7 +98,7 @@ class Groovy5LanguageSpec extends Specification {
         !jsRun.success || JsSandbox.outLines(jsRun.stdout) != JsSandbox.outLines(groovyRun.stdout)
 
         where:
-        c << cases.findAll { KNOWN_GAPS.containsKey(it.name) }
+        c << cases.findAll { KNOWN_GAPS.containsKey(it.name) && !(GROOVY_6 && it.name in CLOSED_BY_GROOVY_6) }
         name = c.name
         reason = KNOWN_GAPS[c.name]
     }

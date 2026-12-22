@@ -1,0 +1,195 @@
+### g6_val
+val name = 'Groovy'
+val list = [1, 2, 3]
+list << 4
+def val = 7
+println "OUT: ${name}${list}${val}${[val: 42].val}"
+### g6_val_field
+class A { val n = 3; val String s = 'x' }
+println "OUT: ${new A().n}"
+### g6_rest_tail
+def (h, *t) = [1, 2, 3, 4]
+def (a, b, c, *rest) = 'hello'
+println "OUT: $h $t $a$b$c $rest"
+### g6_rest_head
+def (*front, last) = [1, 2, 3, 4]
+def (l, *middle, r) = [1, 2, 3, 4, 5]
+def (a, b, *m, y, z) = 1..6
+println "OUT: $front $last $l $middle $r $a$b$m$y$z"
+### g6_rest_iterator
+def (first, *more) = (1..5).iterator()
+println "OUT: $first ${more.next()} ${more.next()}"
+### g6_rest_typed
+def (h, List<Integer> *t) = [1, 2, 3, 4]
+def (c, String *cs) = 'hello'
+println "OUT: $h $t $c $cs"
+### g6_map_destructure
+def person = [name: 'Alice', age: 30, role: 'admin']
+def (name: n, age: a) = person
+def (name: String fullName, age: int years) = person
+println "OUT: $n $a $fullName $years"
+### g6_map_destructure_bean
+class P { String name; int getAge() { 5 } }
+def (name: n, age: a) = new P(name: 'Bo')
+println "OUT: $n $a"
+### g6_binders
+def (var a, var b) = [1, 2]
+def (def c, var d, int e) = [1, 2, 3]
+final (f, *g) = [1, 2, 3]
+def (_, *t) = [1, 2, 3]
+println "OUT: $a$b$c$d$e$f$g$t"
+### g6_destructure_in_method
+class A { def go(List xs) { def (h, *t) = xs; def f = { "$h-$t" }; f() } }
+println "OUT: ${new A().go([1, 2, 3])}"
+### g6_plus_assign
+class Acc { int total = 0
+  void plusAssign(int n) { total += n }
+  Acc plus(int n) { new Acc(total: total + n) } }
+def acc = new Acc(); def same = acc
+acc += 5
+println "OUT: ${acc.total} ${same.is(acc)} ${same.total}"
+### g6_assign_ops
+class V { def log = []
+  void minusAssign(x) { log << "-$x" }
+  void multiplyAssign(x) { log << "*$x" }
+  void divAssign(x) { log << "/$x" }
+  void leftShiftAssign(x) { log << "<<$x" }
+  void orAssign(x) { log << "|$x" } }
+def v = new V()
+v -= 1; v *= 2; v /= 3; v <<= 4; v |= 5
+println "OUT: ${v.log}"
+### g6_plus_assign_prop
+class Acc { int total = 0; void plusAssign(int n) { total += n } }
+class H { Acc acc = new Acc(); def go() { acc += 2; this.acc += 3; acc.total } }
+def h = new H(); h.acc += 5
+println "OUT: ${h.go()}"
+### g6_plus_assign_fallback
+class P { int n; P plus(int k) { new P(n: n + k) } }
+def p = new P(n: 1); def q = p
+p += 4
+println "OUT: ${p.n} ${q.n}"
+### g6_copywith_nested
+import groovy.transform.Immutable
+@Immutable(copyWith = true) class Address { String city, zip }
+@Immutable(copyWith = true) class Person { String name; Address address }
+def p = new Person('Alice', new Address('NYC', '10001'))
+def q = p.copyWith('address.city': 'Boston')
+println "OUT: ${q.address.city} ${q.address.zip} ${q.name} ${p.address.city}"
+### g6_copywith_block
+import groovy.transform.Immutable
+@Immutable(copyWith = true) class Address { String city, zip }
+@Immutable(copyWith = true) class Person { String name; Address address; int n }
+def p = new Person('Alice', new Address('NYC', '10001'), 1)
+def r = p.copyWith { name = 'Bob'; address.city = old.address.city.reverse(); n.modify { it + 1 } }
+println "OUT: ${r.name} ${r.address.city} ${r.n} ${p.copyWith { }.is(p)}"
+### g6_switch_stmt_arrow
+def r = 'none'
+for (i in 1..2) { switch (i) { case 1 -> r = 'one' } }
+println "OUT: $r"
+### g6_switch_tail
+String describe(int i) { switch (i) { case 1 -> 'one'; case 2 -> 'two' } }
+println "OUT: ${describe(1)} ${describe(2)} ${describe(3)}"
+### g6_switch_expr_unmatched
+def f(i) { def s = switch (i) { case 1 -> 'one' }; s }
+println "OUT: ${f(1)}"
+try { f(2); println 'OUT: none' } catch (IllegalStateException e) { println 'OUT: ISE' }
+### g6_switch_expr_yield
+def f(i) { return switch (i) { case 1, 2 -> 'low'; case 3 -> { def x = i * 2; yield "v$x" }; default -> 'other' } }
+println "OUT: ${f(1)} ${f(3)} ${f(9)}"
+### g6_switch_expr_colon
+def f(i) { int n = switch (i) { case 1: yield 10; case 2: yield 20; default: yield 0 }; n }
+println "OUT: ${f(1)} ${f(2)} ${f(3)}"
+### g6_switch_arg_nested
+def f(a, b) { [switch (a) { case 1 -> switch (b) { case 1 -> 'x'; default -> 'y' }; default -> 'z' }] }
+println "OUT: ${f(1, 1)} ${f(1, 2)} ${f(2, 2)}"
+### g6_instanceof_early
+def describe(o) { if (!(o instanceof String s)) { return 'no' }
+  s.toUpperCase() }
+println "OUT: ${describe('a')} ${describe(1)}"
+### g6_groovyToString
+class Foo { String toString() { 'some foo' }
+  String groovyToString() { 'some bar' } }
+println "OUT: ${new Foo()} ${[foo: new Foo()]} ${[new Foo()]}"
+### g6_intersection_cast
+def r = { println 'OUT: hello' } as (Runnable & Serializable)
+r.run()
+Runnable q = (Runnable & Serializable) () -> println('OUT: hi')
+q.run()
+### g6_labelled_break
+def log = []
+outer: { log << 1; for (i in 1..3) { if (i == 2) break outer; log << "i$i" }; log << 'never' }
+println "OUT: $log"
+### g6_import_module
+import module java.base
+def l = new ArrayList([1, 2])
+println "OUT: $l"
+### g6_annotation_array
+@interface A { String[] value() default {} }
+@A({'x'}) class B { def n = 2 }
+println "OUT: ${new B().n}"
+### g6_trait_virtual
+import groovy.transform.Virtual
+trait V { @Virtual static boolean dn() { false }
+  static boolean check() { dn() } }
+class Book implements V { static boolean dn() { true } }
+class Plain implements V { }
+println "OUT: ${Book.check()} ${Plain.check()}"
+### g6_await_async
+def a = async { 1 + 1 }
+def b = async { 40 }
+println "OUT: ${await(a) + await(b)}"
+### g6_await_sequential
+def q = await async { def p = await async { 'p' }; p + 'q' }
+println "OUT: $q"
+### g6_await_multi
+def a = async { 1 }
+def b = async { 2 }
+def (x, y) = await(a, b)
+println "OUT: $x $y"
+### g6_await_catch
+def a = async { throw new IllegalStateException('boom') }
+try { await a } catch (IllegalStateException e) { println "OUT: ${e.message}" }
+### g6_generator
+def fib = async { long a = 0, b = 1
+  while (true) { yield return a
+    (a, b) = [b, a + b] } }
+def out = []
+for (n in fib) { if (n > 20) break
+  out << n }
+println "OUT: $out"
+### g6_for_await
+def gen = async { for (i in 1..3) yield return i * 2 }
+def out = []
+for await (v in gen) { out << v }
+println "OUT: $out"
+### g6_defer
+def log = []
+def t = async { defer { log << 'closed' }
+  defer { log << 'first' }
+  log << 'work'
+  7 }
+def v = await t
+println "OUT: $v $log"
+### g6_async_combinators
+import groovy.concurrent.Awaitable
+def r = await Awaitable.all(async { 1 }, async { 2 })
+println "OUT: $r"
+### g6_async_as_name
+def async = 5
+def defer = 6
+def await = 7
+println "OUT: ${async + defer + await}"
+### g6_async_method
+class S { def load(n) { await async { n * 2 } }
+  def both() { def a = load(1); a + load(2) } }
+println "OUT: ${new S().both()}"
+### g6_gdk_new
+println "OUT: ${[1, 2, 3].isSorted()} ${[3, 1].isSorted()}"
+### g6_gdk_zip
+println "OUT: ${[1, 2, 3].zipWithNext()}"
+### g6_gdk_group_consecutive
+println "OUT: ${[1, 1, 2, 2, 1].groupConsecutive()}"
+### g6_gdk_group_many
+println "OUT: ${['ab', 'bc'].groupByMany { it.toList() }}"
+### g6_gdk_groups
+println "OUT: ${'a1b2'.findGroups(/([a-z])(\d)/)} ${'a1b2'.findAllGroups(/([a-z])(\d)/)}"

@@ -1,7 +1,7 @@
 ---
 type: decision
 status: current
-updated: 2026-12-19
+updated: 2026-12-22
 tags: [testing, groovy5]
 ---
 
@@ -26,6 +26,8 @@ Gaps are asserted to still differ, so closing one fails the spec until the entry
 
 - Adding language coverage is adding a case; the oracle supplies the answer.
 - A case Groovy rejects fails, so the corpus cannot drift into syntax Groovy does not have.
-- Moving to a newer Groovy re-checks every case against that version's behaviour.
+- `./gradlew test -PgroovyVersion=6.0.2` checks every case against Groovy 6 as well. What only
+  Groovy 6 parses is in `groovy6-language.txt`, and the emitter knows those nodes by name, since it
+  is compiled against Groovy 5.
 
 The reasons behind the gaps are in [[decision-groovy-deviations]].

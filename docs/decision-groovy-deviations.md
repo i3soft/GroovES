@@ -1,7 +1,7 @@
 ---
 type: decision
 status: current
-updated: 2026-12-19
+updated: 2026-12-22
 tags: [semantics, compatibility]
 ---
 
@@ -25,9 +25,13 @@ follows from that. Each difference below was weighed against matching Groovy exa
 | `split` reads a string separator as a regex only when it is written like one (an escape, a character class, a group, a quantifier, an alternation) | `'a.b'.split('.')` and `split('|')` are common and mean the literal character; as regexes they split on every character. A `~/pattern/` is always a regex. |
 | A closure with several parameters receives a list element spread only when the sizes match; otherwise `(element, index)` | Groovy throws on a size mismatch; applications rely on the JavaScript-style index argument. |
 | A trait cannot be applied at run time | A trait's members are copied into each implementing class when it is emitted; no trait object exists at run time. |
+| Whole numbers are exact to 2^53, an `int` does not wrap, `1 / 0` is `Infinity` | One number type again; checking every result would slow all arithmetic for cases few programs meet. |
+| An unknown property, a missing list element and an array index out of range read as `null` | Applications test for a missing value by reading it. |
+| A lazy GString (`"${-> x}"`) is evaluated once, when the string is built | A string in the output is a JavaScript string. |
+| A method that awaits returns a promise, which its caller has to await | JavaScript cannot block. In Groovy 6 `await` blocks and the caller gets the value. |
 
-AST transformations, categories, runtime `metaClass` extension, GINQ and Java streams are out of
-scope: they are compiler or JVM library features, not syntax ([[goals]]).
+GINQ, `java.time`, `ConfigSlurper` and XML are out of scope: large JVM libraries with little use in a
+browser. The emitter warns when a source imports a Java class the runtime has no counterpart for.
 
 ## Consequences
 

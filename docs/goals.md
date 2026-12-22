@@ -1,6 +1,6 @@
 ---
 type: goals
-updated: 2026-12-20
+updated: 2026-12-22
 ---
 
 # Goals
@@ -16,5 +16,5 @@ updated: 2026-12-20
   tests name no application that uses it. `runtime.js` is copied into every output, so its
   comments are public wherever that output is served.
 
-Not goals: full static typing semantics, the Java standard library in JavaScript, or source
+Not goals: full static typing semantics, the whole Java standard library in JavaScript, or source
 compatibility with GrooScript's `gs.*` runtime.

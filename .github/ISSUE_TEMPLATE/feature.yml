@@ -1,0 +1,14 @@
+name: Missing Groovy feature
+description: Syntax, a transformation or a library method GroovES does not cover
+labels: [enhancement]
+body:
+  - type: textarea
+    id: source
+    attributes:
+      label: Groovy code you want to work
+      render: groovy
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes:
+      label: What you use it for
