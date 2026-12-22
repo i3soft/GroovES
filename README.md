@@ -36,7 +36,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation 'io.github.i3soft:grooves:1.2.0'
+    implementation 'io.github.i3soft:grooves:1.3.0'
 }
 ```
 
