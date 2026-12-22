@@ -876,3 +876,812 @@ println "OUT: " + ('1' == 1)
 def r = 'returned'
 try { null.foo() } catch (NullPointerException e) { r = 'npe' }
 println "OUT: " + r
+### ast_tostring
+@groovy.transform.ToString class P { String a; int b }
+println "OUT: " + new P(a: 'x', b: 2)
+### ast_tostring_names
+import groovy.transform.ToString
+@ToString(includeNames = true, includePackage = false) class P { String a; int b }
+println "OUT: " + new P(a: 'x', b: 2)
+### ast_tostring_excludes
+import groovy.transform.ToString
+@ToString(excludes = ['b'], ignoreNulls = true) class P { String a; int b; String c }
+println "OUT: " + new P(a: 'x', b: 2)
+### ast_equals
+import groovy.transform.EqualsAndHashCode
+@EqualsAndHashCode class P { String a; int b }
+println "OUT: " + (new P(a: 'x', b: 2) == new P(a: 'x', b: 2)) + (new P(a: 'x', b: 2) == new P(a: 'y', b: 2))
+println "OUT: " + ([new P(a: 'x'), new P(a: 'x')] as Set).size()
+### ast_equals_excludes
+import groovy.transform.EqualsAndHashCode
+@EqualsAndHashCode(includes = ['a']) class P { String a; int b }
+println "OUT: " + (new P(a: 'x', b: 2) == new P(a: 'x', b: 3))
+### ast_tuplector
+import groovy.transform.TupleConstructor
+@TupleConstructor class P { String a; int b }
+def p = new P('q', 7); println "OUT: " + p.a + p.b + new P('z').b
+### ast_canonical
+import groovy.transform.Canonical
+@Canonical class P { String a; int b }
+def p = new P('q', 7); println "OUT: " + p + (p == new P(a: 'q', b: 7)) + new P(a: 'q')
+### ast_immutable
+import groovy.transform.Immutable
+@Immutable class P { String a; int b }
+def p = new P('q', 7); println "OUT: " + p + (p == new P(a: 'q', b: 7))
+try { p.a = 'z'; println "OUT: changed" } catch (ReadOnlyPropertyException e) { println "OUT: read-only" }
+### ast_immutable_copywith
+import groovy.transform.Immutable
+@Immutable(copyWith = true) class P { String a; int b }
+println "OUT: " + new P('q', 7).copyWith(b: 9)
+### ast_singleton
+@Singleton class S { int n = 3; def bump() { ++n } }
+S.instance.bump(); println "OUT: " + S.instance.n + (S.instance.is(S.instance))
+### ast_lazy
+class L { static log = []; @Lazy def v = { log << 'made'; 42 }() }
+def l = new L(); println "OUT: " + L.log; println "OUT: " + l.v + l.v + L.log
+### ast_lazy_typed
+class L { @Lazy List<Integer> v = [1, 2, 3].collect { it * 2 } }
+println "OUT: " + new L().v
+### ast_delegate
+class E { def go() { 'go' }; def stop(x) { 'stop' + x } }
+class Car { @Delegate E e = new E(); def stop(x) { 'car' + x } }
+println "OUT: " + new Car().go() + new Car().stop(1)
+### ast_delegate_list
+class Team { @Delegate List<String> names = []; int extra() { size() + 1 } }
+def t = new Team(); t.add('a'); t << 'b'; println "OUT: " + t.size() + t.extra() + t.names
+### ast_memoized
+import groovy.transform.Memoized
+class M { int calls = 0; @Memoized int sq(int x) { calls++; x * x } }
+def m = new M(); m.sq(3); m.sq(3); m.sq(4); println "OUT: " + m.sq(3) + ' ' + m.calls
+### ast_sortable
+import groovy.transform.*
+@Sortable @ToString class P { String last; String first }
+println "OUT: " + [new P(last: 'b', first: 'z'), new P(last: 'a', first: 'q'), new P(last: 'b', first: 'c')].sort()
+### ast_sortable_includes
+import groovy.transform.*
+@Sortable(includes = ['age']) @ToString class P { String n; int age }
+println "OUT: " + [new P(n: 'b', age: 3), new P(n: 'a', age: 1)].sort().n + new P(age: 2).compareTo(new P(age: 1))
+### ast_builder
+import groovy.transform.builder.Builder
+@Builder class P { String a; int b }
+def p = P.builder().a('x').b(2).build(); println "OUT: " + p.a + p.b
+### ast_mapctor
+import groovy.transform.MapConstructor
+@MapConstructor class P { String a; int b }
+println "OUT: " + new P(a: 'x', b: 2).b
+### ast_field
+import groovy.transform.Field
+@Field int count = 1
+def inc() { count++ }
+inc(); inc(); println "OUT: " + count
+### ast_newify
+@Newify([Date, StringBuilder]) def f() { StringBuilder.new('ab').append('c').toString() }
+println "OUT: " + f()
+### ast_autoclone
+@groovy.transform.AutoClone class P { String a; List l }
+def p = new P(a: 'x', l: [1]); def q = p.clone(); q.l << 2; println "OUT: " + p.l + q.l + q.a
+### ast_tailrec
+import groovy.transform.TailRecursive
+class T { @TailRecursive static long sum(long n, long acc = 0) { n == 0 ? acc : sum(n - 1, acc + n) } }
+println "OUT: " + T.sum(20000)
+### ast_compilestatic
+@groovy.transform.CompileStatic class A { int f(List<Integer> xs) { int t = 0; for (int x : xs) t += x; t } }
+println "OUT: " + new A().f([1, 2, 3])
+### ast_visibility_package
+import groovy.transform.PackageScope
+class A { @PackageScope int x = 3 }
+println "OUT: " + new A().x
+### ast_bindable_inherit
+import groovy.transform.InheritConstructors
+@InheritConstructors class MyErr extends RuntimeException {}
+try { throw new MyErr('hey') } catch (MyErr e) { println "OUT: " + e.message }
+### ast_nullcheck
+import groovy.transform.NullCheck
+@NullCheck class A { String f(String s) { s + '!' } }
+try { new A().f(null); println "OUT: no" } catch (IllegalArgumentException e) { println "OUT: " + e.message }
+### ast_category
+@Category(String) class Shout { String shout() { this.toUpperCase() + '!' } }
+use(Shout) { println "OUT: " + 'hi'.shout() }
+### category_use
+class IntCat { static int twice(Integer self) { self * 2 }; static String join2(List self, String s) { self.join(s) } }
+use(IntCat) { println "OUT: " + 4.twice() + [1, 2].join2('-') }
+### metaclass_method
+String.metaClass.shout = { -> delegate.toUpperCase() + '!' }
+println "OUT: " + 'hi'.shout()
+### metaclass_user_class
+class A { int n = 2 }
+A.metaClass.dbl = { -> delegate.n * 2 }
+println "OUT: " + new A().dbl()
+### metaclass_instance
+class A { int n = 2 }
+def a = new A(); a.metaClass.hi = { x -> 'hi' + x }; println "OUT: " + a.hi(1)
+### metaclass_static
+class A { }
+A.metaClass.static.make = { x -> 'made ' + x }
+println "OUT: " + A.make(3)
+### respondsto
+class A { int n; def go() { 1 } }
+def a = new A(); println "OUT: " + (a.respondsTo('go') ? 'y' : 'n') + (a.respondsTo('no') ? 'y' : 'n') + (a.hasProperty('n') ? 'y' : 'n') + (a.hasProperty('z') ? 'y' : 'n')
+### properties_map
+class A { int n = 1; String s = 'x' }
+def m = new A().properties; println "OUT: " + m.n + m.s
+### invoke_method
+class A { def go(x) { 'go' + x } }
+println "OUT: " + new A().invokeMethod('go', [1] as Object[]) + new A()."go"(2)
+### get_property_dyn
+class A { def n = 4 }
+def k = 'n'; def a = new A(); println "OUT: " + a[k] + a."$k" + a.getProperty('n'); a.setProperty('n', 5); println "OUT: " + a.n
+### stream_map_filter
+println "OUT: " + [1, 2, 3, 4].stream().filter { it % 2 == 0 }.map { it * 10 }.toList()
+### stream_collect
+import java.util.stream.Collectors
+println "OUT: " + ['a', 'bb', 'cc'].stream().collect(Collectors.toList())
+println "OUT: " + ['a', 'bb', 'cc'].stream().collect(Collectors.joining('-'))
+println "OUT: " + ['a', 'bb', 'cc'].stream().collect(Collectors.groupingBy { it.size() })
+### stream_intstream
+import java.util.stream.IntStream
+println "OUT: " + IntStream.rangeClosed(1, 5).sum()
+println "OUT: " + IntStream.range(0, 3).mapToObj { 'n' + it }.toList()
+### stream_misc
+println "OUT: " + [3, 1, 2, 1].stream().distinct().sorted().limit(2).toList()
+println "OUT: " + [3, 1, 2].stream().anyMatch { it > 2 } + [3, 1].stream().allMatch { it > 2 } + [3, 1].stream().noneMatch { it > 5 }
+println "OUT: " + [3, 1, 2].stream().reduce(0) { a, b -> a + b }
+println "OUT: " + [3, 1, 2].stream().mapToInt { it }.max().getAsInt()
+println "OUT: " + [[1], [2, 3]].stream().flatMap { it.stream() }.toList()
+println "OUT: " + [5, 6].stream().findFirst().get() + [5, 6].stream().skip(1).count()
+### stream_of
+import java.util.stream.Stream
+println "OUT: " + Stream.of(1, 2, 3).map { it + 1 }.toList() + Stream.iterate(1) { it * 2 }.limit(5).toList()
+### optional
+println "OUT: " + Optional.of(3).map { it + 1 }.get() + Optional.empty().orElse(9) + Optional.ofNullable(null).isPresent()
+### script_main_method
+def x = 1
+void helper() { println "OUT: helper" }
+helper()
+### for_index_var_2
+for (int i, var s in ['a', 'b']) println "OUT: " + i + s
+### list_chop
+println "OUT: " + [1, 2, 3, 4, 5].chop(1, 2) + [1, 2, 3].chop(2, -1)
+### list_interleave
+println "OUT: " + [1, 2, 3].interleave(['a', 'b', 'c']) + [1, 2, 3].interleave([9], true)
+### list_repeat
+println "OUT: " + [1, 2].repeat(2)
+### list_zip
+println "OUT: " + [1, 2, 3].zip(['a', 'b', 'c'])
+### list_zipall
+println "OUT: " + [1, 2, 3].zipAll(['a'], 0, 'z')
+### list_injectall
+println "OUT: " + (1..4).injectAll(0) { a, b -> a + b }
+### list_flattenmany
+println "OUT: " + ['ab', 'c'].flattenMany { it.toList() }
+### list_indexed
+println "OUT: " + ['a', 'b'].indexed() + ['a', 'b'].indexed(1).collect { i, s -> i + s }
+### list_withindex
+println "OUT: " + ['a', 'b'].withIndex() + ['a', 'b'].withIndex().collect { s, i -> s + i }
+### list_partitionpoint
+println "OUT: " + [1, 3, 5, 7].partitionPoint { it < 5 }
+### list_split
+println "OUT: " + [1, 2, 3, 4].split { it % 2 == 0 }
+### list_combos
+println "OUT: " + [[1, 2], ['a', 'b']].combinations() + [1, 2, 3].subsequences().size() + [1, 2, 3].permutations().size()
+println "OUT: " + [[1, 2], [3, 4]].transpose() + [[1, 2], [3]].eachCombination { }.getClass().simpleName.size().getClass().simpleName
+### list_collate_step
+println "OUT: " + (1..5).collate(2, 1) + (1..5).collate(2, false)
+### list_countby
+println "OUT: " + ['a', 'bb', 'cc'].countBy { it.size() } + [1, 2, 3].sum { it * 2 } + [1, 2, 3].average()
+### list_minmaxby
+println "OUT: " + ['aaa', 'b'].min { it.size() } + ['aaa', 'b'].max { a, b -> a.size() <=> b.size() }
+### list_takewhile
+println "OUT: " + [1, 2, 3, 1].takeWhile { it < 3 } + [1, 2, 3, 1].dropWhile { it < 3 } + [1, 2, 3].takeRight(2) + [1, 2, 3].dropRight(1)
+### list_init_tail
+println "OUT: " + [1, 2, 3].init() + [1, 2, 3].tail() + [1, 2, 3].head() + [1, 2, 3].inits() + [1, 2].tails()
+### list_removeif
+def l = [1, 2, 3, 4]; l.removeIf { it > 2 }; l.retainAll([2]); println "OUT: " + l
+### list_grep
+println "OUT: " + [1, 'a', null, 2.5].grep(Number) + ['abc', 'xyz'].grep(~/a.*/) + [0, 1, ''].grep()
+### list_sort_multi
+def ps = [[n: 'b', a: 2], [n: 'a', a: 2], [n: 'c', a: 1]]
+println "OUT: " + ps.sort { x, y -> x.a <=> y.a ?: x.n <=> y.n }*.n + ps.toSorted { it.n }*.n
+### list_tounique
+println "OUT: " + [1, 2, 1].toUnique() + ['a', 'B', 'b'].toUnique { it.toLowerCase() }
+### list_everynth
+println "OUT: " + [1, 2, 3].asReversed() + [1, 2, 3].reverseEach { }.size() + [1, 2, 3].swap(0, 2)
+### list_of
+println "OUT: " + List.of(1, 2) + Map.of('a', 1) + Set.of(3)
+### list_sublist
+def l = [1, 2, 3, 4]; println "OUT: " + l.subList(1, 3) + l[-2..-1] + l[0, 2] + l.getAt(1)
+### list_unmodifiable
+def l = [1].asImmutable(); try { l << 2; println "OUT: no" } catch (UnsupportedOperationException e) { println "OUT: immutable" }
+### list_first_last_props
+println "OUT: " + [1, 2, 3].first + [1, 2, 3].last + [1, 2, 3].getFirst()
+### list_eachpermutation
+def n = 0; [1, 2, 3].eachPermutation { n++ }; println "OUT: " + n
+### list_findindex
+println "OUT: " + [1, 2, 3, 2].findIndexOf { it == 2 } + [1, 2, 3, 2].findLastIndexOf { it == 2 } + [1, 2, 3, 2].findIndexValues { it == 2 }
+### list_findresult
+println "OUT: " + [1, 2, 3].findResult { it > 1 ? it * 2 : null } + [1, 2, 3].findResults { it > 1 ? it * 2 : null }
+### queue_deque
+def q = new ArrayDeque(); q.push(1); q.push(2); q.addLast(3); println "OUT: " + q.pop() + q.pollLast() + q.size()
+### linkedlist
+def q = new LinkedList([1, 2]); q.addFirst(0); q.add(3); println "OUT: " + q + q.poll() + q.peek() + q.removeLast()
+### priorityqueue
+def q = new PriorityQueue(); q << 3; q << 1; q << 2; println "OUT: " + q.poll() + q.poll()
+### treemap
+def m = new TreeMap([b: 2, a: 1]); println "OUT: " + m + m.firstKey()
+### treeset
+println "OUT: " + new TreeSet([3, 1, 2]) + ([3, 1, 2] as SortedSet).first()
+### map_java8
+def m = [a: 1]; m.merge('a', 5) { x, y -> x + y }; m.computeIfAbsent('b') { 7 }; m.putIfAbsent('b', 9); m.computeIfPresent('a') { k, v -> v + 1 }; println "OUT: " + m + m.getOrDefault('z', 0)
+### map_group
+println "OUT: " + [a: 1, b: 2, c: 1].groupBy { it.value } + [a: 1, b: 2].groupEntriesBy { it.value }.size() + [a: 1, b: 2].inject(0) { s, k, v -> s + v }
+### map_submap
+println "OUT: " + [a: 1, b: 2].subMap(['a']) + ([a: 1] + [b: 2]) + ([a: 1, b: 2] - [a: 1]) + [a: 1, b: 2].max { it.value }.key + [b: 1, a: 2].sort()
+### map_key_types
+def m = [(1): 'one', (2): 'two']; println "OUT: " + m[1] + m.keySet().sum() + m.collect { k, v -> k + 1 }
+### map_each_entry
+[a: 1].each { e -> println "OUT: " + e.key + e.value + e }
+[a: 1].eachWithIndex { k, v, i -> println "OUT: " + k + v + i }
+### map_spread_props
+def ms = [[a: 1], [a: 2]]; println "OUT: " + ms.a + ms*.a + ms.collect { it.a }
+### map_null_get
+def m = [a: [b: 1]]; println "OUT: " + m?.a?.b + m.x?.y + m.get('q', 5) + m.q
+### str_methods
+println "OUT: " + 'abc'.reverse() + 'a,b'.split(',').length + 'abc'[1] + 'abc'[0..1] + 'abc'[-1] + 'Hello'.toLowerCase() + ' x '.trim() + 'ab' * 2 + ('abc' - 'b')
+### str_methods2
+println "OUT: " + 'abcabc'.count('b') + 'abc'.center(7, '*') + 'a-b-c'.takeAfter('-') + 'a-b-c'.takeBefore('-') + 'a[b]c'.takeBetween('[', ']') + 'hello'.takeRight(2)
+### str_methods3
+println "OUT: " + 'abc'.isInteger() + '12'.isInteger() + '1.5'.isNumber() + '1.5'.toBigDecimal() + 'x'.isBlank() + ''.isEmpty() + 'ab'.repeat(2) + 'a\nb'.readLines()
+### str_methods4
+println "OUT: " + 'abc'.collectReplacements { it == 'b' ? 'X' : null } + 'foo bar'.capitalize() + 'a1b2'.replaceAll(/\d/) { '<' + it + '>' } + 'abc'.tr('a-c', 'x-z') + 'hello'.replaceFirst('l', 'L')
+### str_methods5
+println "OUT: " + 'abc'.startsWith('a') + 'ABC'.equalsIgnoreCase('abc') + 'b'.compareTo('a') + 'a b  c'.tokenize() + 'abc'.chars.size() + 'abc'.bytes.length + 'abc'.contains('b') + 'x'.concat('y')
+### str_strip
+println "OUT: " + """\
+    |a
+    |  b""".stripMargin() + '  x\n    y'.stripIndent() + ' s '.strip() + 'x '.stripTrailing()
+### str_multiassign
+def (a, b) = 'x y'.split(' '); println "OUT: " + a + b
+### str_char
+println "OUT: " + ('a' as char) + (('a' as char) as int) + (char) 98 + 'a'.codePointAt(0) + ('a'..'e') + 'a'.next() + 'b'.previous()
+### str_eachchar
+'ab'.each { println "OUT: " + it }; 'a\nb'.eachLine { l, n -> println "OUT: " + n + l }
+### str_format
+println "OUT: " + String.format('%05d|%-5s|%.2f|%x|%,d', 42, 'ab', 3.14159, 255, 1234567) + '%s-%s'.formatted(1, 2) + sprintf('%3d', 5)
+### str_join
+println "OUT: " + String.join('-', ['a', 'b']) + String.valueOf(3) + 'abc'.toList() + 'abc'.toSet().size() + 'b'.multiply(3)
+### stringbuilder_2
+def sb = new StringBuilder('abc'); sb.insert(0, 'x').append(1).reverse().setLength(3); sb.deleteCharAt(0); sb << 'q'; println "OUT: " + sb + sb.length() + sb.indexOf('q')
+### stringjoiner
+def sj = new StringJoiner(',', '[', ']'); sj.add('a').add('b'); println "OUT: " + sj
+### num_iter
+3.times { println "OUT: " + it }; 1.upto(2) { println "OUT: u" + it }; 2.downto(1) { println "OUT: d" + it }; 0.step(6, 3) { println "OUT: s" + it }
+### num_bits
+println "OUT: " + (5 & 3) + (5 | 3) + (5 ^ 3) + (~5) + (1 << 4) + (-16 >> 2) + (-1 >>> 28) + Integer.toBinaryString(5) + Integer.toHexString(255) + Integer.bitCount(7) + Integer.parseInt('ff', 16)
+### num_literals
+println "OUT: " + 1_000 + 0xFF + 0b101 + 017 + 100L + 5G + 'a'.hashCode()
+### gap_num_overflow
+int x = Integer.MAX_VALUE; x++; println "OUT: " + x
+### gap_num_long
+println "OUT: " + Long.MAX_VALUE
+### gap_num_bigint
+println "OUT: " + 2G ** 70 + ' ' + (1..25).inject(1G) { a, b -> a * b }
+### num_bigdecimal
+println "OUT: " + new BigDecimal('1.25').setScale(1, java.math.RoundingMode.HALF_UP) + new BigDecimal('3').add(4).multiply(2)
+### gap_num_int_div
+println "OUT: " + 10 / 4 + ' ' + 10.intdiv(4) + ' ' + 7 / 7 + ' ' + 1 / 3
+### range_misc
+println "OUT: " + (1..<5).size() + (5..1).toList() + (1..10).step(3) + (1..5).contains(3) + (1..5).from + (1..5).to + ('a'..'c').join('') + (0.5..2.5).toList().size()
+### range_byindex
+println "OUT: " + (1..3).reverse() + (1..3).sum() + ((1..3) == [1, 2, 3]) + (1..3).collect { it * 2 } + (1..10).by(4).toList()
+### closure_misc
+def f = { int a, int b = 2 -> a + b }; println "OUT: " + f(1) + f.maximumNumberOfParameters + f.curry(5)(6) + (f >> { it * 2 })(1, 1) + { -> 'none' }()
+### closure_owner
+class A { def n = 1; def c = { owner.n + thisObject.n } }; println "OUT: " + new A().c()
+### closure_dsl
+class Html { def out = []; def methodMissing(String n, args) { out << "<$n>"; if (args && args[-1] instanceof Closure) { args[-1].delegate = this; args[-1].resolveStrategy = Closure.DELEGATE_FIRST; args[-1]() } else if (args) out << args[0]; out << "</$n>" } }
+def h = new Html(); h.with { ul { li('a'); li('b') } }; println "OUT: " + h.out.join('')
+### closure_asfunc
+java.util.function.Function<Integer, Integer> f = x -> x + 1; println "OUT: " + f.apply(2) + f.andThen { it * 2 }.apply(2)
+### closure_supplier
+java.util.function.Supplier s = () -> 7; java.util.function.BiFunction bf = { a, b -> a * b }; java.util.function.Predicate p = { it > 1 }; println "OUT: " + s.get() + bf.apply(2, 3) + p.test(2) + p.negate().test(2)
+### closure_coerce_runnable
+Runnable r = { println "OUT: ran" }; r.run(); def c = { 5 } as java.util.concurrent.Callable; println "OUT: " + c.call()
+### closure_map_as_iface
+interface G { String hi(String n); int k() }
+def g = [hi: { n -> 'hi ' + n }, k: { 3 }] as G; println "OUT: " + g.hi('x') + g.k()
+### recursion_closure
+def fact; fact = { n -> n <= 1 ? 1 : n * fact(n - 1) }; println "OUT: " + fact(5)
+### class_getters
+class A { private int _x = 1; int getX() { _x * 10 }; void setX(int v) { _x = v }; boolean isOk() { true } }
+def a = new A(); a.x = 3; println "OUT: " + a.x + a.ok + a.isOk()
+### class_generics
+class Box<T extends Comparable<T>> { T v; Box(T v) { this.v = v }; boolean gt(Box<T> o) { v > o.v }; static <R extends Comparable<R>> Box<R> of(R r) { new Box<R>(r) } }
+println "OUT: " + Box.of(3).gt(Box.of(2)) + new Box<>('q').v
+### class_iterable
+class R implements Iterable<Integer> { int n; Iterator<Integer> iterator() { (1..n).iterator() } }
+def t = 0; for (x in new R(n: 3)) t += x; println "OUT: " + t + new R(n: 3).collect { it * 2 } + new R(n: 2).toList()
+### class_custom_iterator
+class C implements Iterator { int i = 0; boolean hasNext() { i < 3 }; Object next() { i++ } }
+def r = []; for (x in new C()) r << x; println "OUT: " + r + new C().collect { it + 1 }
+### class_static_nested
+class O { static class N { int v = 2 }; class I { def w() { top } }; def top = 9; def mk() { new I().w() } }
+println "OUT: " + new O.N().v + new O().mk()
+### class_interface_const
+interface K { int MAX = 5; String N = 'k' }
+class A implements K { def m() { MAX + 1 } }
+println "OUT: " + K.MAX + new A().m() + K.N
+### class_getclass
+class A { }; class B extends A { }
+println "OUT: " + new B().class.simpleName + new B().getClass().name + B.simpleName + (new B() instanceof A) + B.superclass.simpleName + A.isInstance(new B())
+### class_tostring_default
+class A { }; println "OUT: " + new A().toString().startsWith('A@')
+### class_hashcode
+println "OUT: " + 'abc'.hashCode() + [1, 2].hashCode() + Objects.hash(1, 2) + true.hashCode()
+### class_spread_ctor
+class A { int a, b; A(int a, int b) { this.a = a; this.b = b } }
+def xs = [1, 2]; println "OUT: " + new A(*xs).b + ([3, 4] as A).a
+### class_list_coerce
+class A { int a, b; A(int a, int b) { this.a = a; this.b = b } }
+A x = [5, 6]; println "OUT: " + x.a
+### class_map_coerce
+class A { int a; String b }
+def x = [a: 1, b: 'z'] as A; println "OUT: " + x.b
+### enum_methods_2
+enum E { A(1) { int f() { 10 } }, B(2); final int v; E(int v) { this.v = v }; int f() { v } }
+println "OUT: " + E.A.f() + E.B.f() + E.values()*.name() + E.valueOf('B').ordinal() + E.A.next() + (E.A < E.B) + (E.A..E.B).size() + ('B' as E)
+### enum_map
+enum E { A, B }
+def m = new EnumMap(E); m[E.B] = 2; m[E.A] = 1; println "OUT: " + m + EnumSet.allOf(E)
+### record_basic_2
+record P(String n, int a = 5) { String hi() { n + a } }
+def p = new P('x'); println "OUT: " + p + p.n() + p.n + p.hi() + (p == new P('x', 5)) + new P(n: 'q', a: 1) + p.toMap()
+### record_pattern_destruct
+record P(int x, int y) {}
+def (x, y) = new P(1, 2); println "OUT: " + x + y
+### record_copywith
+import groovy.transform.RecordOptions
+@RecordOptions(copyWith = true, size = true, getAt = true) record P(int x, int y) {}
+println "OUT: " + new P(1, 2).copyWith(y: 5) + new P(1, 2).size() + new P(3, 4)[1]
+### sealed_switch
+sealed interface Sh permits Ci, Sq {}
+record Ci(int r) implements Sh {}
+record Sq(int s) implements Sh {}
+def area = { Sh s -> switch (s) { case Ci -> 3 * s.r() * s.r(); case Sq -> s.s() ** 2 } }
+println "OUT: " + area(new Ci(2)) + area(new Sq(3))
+### instanceof_pattern_and
+def f = { o -> if (o instanceof String s && s.size() > 2) s.toUpperCase() else 'no' }; println "OUT: " + f('abc') + f('a') + f(1)
+### date_basic
+def d = new Date(0); println "OUT: " + d.format('yyyy-MM-dd', TimeZone.getTimeZone('UTC')) + d.time + (d + 1).time
+### gap_localdate
+import java.time.*
+def d = LocalDate.of(2024, 2, 28).plusDays(2); println "OUT: " + d + d.dayOfWeek + d.year + d.isLeapYear()
+### gap_duration
+import java.time.*
+println "OUT: " + Duration.ofMinutes(90) + Duration.ofMinutes(90).toHours()
+### uuid_random
+println "OUT: " + UUID.randomUUID().toString().size() + (new Random().nextInt(5) < 5)
+### json
+import groovy.json.*
+println "OUT: " + JsonOutput.toJson([a: 1, b: [true, null, 'x']]) + new JsonSlurper().parseText('{"q":[1,2]}').q
+### json_pretty
+import groovy.json.*
+println "OUT: " + JsonOutput.prettyPrint('{"a":1}').readLines().size()
+### json_builder
+import groovy.json.JsonBuilder
+def b = new JsonBuilder(); b.person { name 'x'; age 3 }; println "OUT: " + b
+### base64
+println "OUT: " + 'hello'.bytes.encodeBase64() + new String('aGk='.decodeBase64())
+### url_encode
+println "OUT: " + URLEncoder.encode('a b&c', 'UTF-8') + URLDecoder.decode('a+b', 'UTF-8')
+### regex_groups
+def m = 'k=v' =~ /(\w)=(\w)/; println "OUT: " + m[0] + m[0][1] + m.matches() + m.group(2)
+### regex_named
+def m = 'k=v' =~ /(?<key>\w)=(?<val>\w)/; m.find(); println "OUT: " + m.group('key')
+### regex_pattern
+def p = java.util.regex.Pattern.compile('a+'); println "OUT: " + p.matcher('aaa').matches() + p.split('xaay').toList() + ('caat' =~ p).replaceAll('o')
+### regex_destruct
+def (_, a, b) = ('k=v' =~ /(\w)=(\w)/)[0]; println "OUT: " + a + b
+### atomic
+def a = new java.util.concurrent.atomic.AtomicInteger(1); a.incrementAndGet(); a.addAndGet(5); println "OUT: " + a.get()
+### concurrent_map
+def m = new java.util.concurrent.ConcurrentHashMap(); m.a = 1; println "OUT: " + m
+### power_assert
+try { assert 1 == 2 } catch (AssertionError e) { println "OUT: failed" }
+### gap_exception_stack
+try { [1][5].foo } catch (NullPointerException e) { println "OUT: npe" }
+### integer_parse_fail
+try { Integer.parseInt('x'); println "OUT: no" } catch (NumberFormatException e) { println "OUT: nfe " + e.message }
+### gap_arith_exception
+try { println "OUT: " + (1.intdiv(0)) } catch (ArithmeticException e) { println "OUT: ae" }
+### gap_index_exception
+try { new ArrayList()[-1]; 'abc'[7]; println "OUT: no" } catch (IndexOutOfBoundsException e) { println "OUT: ioobe" }
+### missing_method
+class A { }; try { new A().zip(); println "OUT: no" } catch (MissingMethodException e) { println "OUT: " + e.method }
+### gap_missing_property
+class A { }; try { new A().zip; println "OUT: no" } catch (MissingPropertyException e) { println "OUT: " + e.property }
+### cast_exception
+try { Integer i = (Integer) 'x'; println "OUT: no" } catch (ClassCastException e) { println "OUT: cce" }
+### array_ops
+int[] a = [3, 1, 2]; Arrays.sort(a); println "OUT: " + a.toList() + a.length + a.sum() + a.max() + (a as List).size() + new int[3].toList() + new int[2][2].length
+### tuple
+def t = new Tuple2(1, 'a'); println "OUT: " + t.v1 + t.v2 + t + Tuple.tuple(1, 2, 3).v3
+### iterator_gdk
+def it2 = [1, 2, 3].iterator(); it2.next(); println "OUT: " + it2.collect { it } + [1, 2, 3].iterator().take(2).toList()
+### print_forms
+print "OUT: "; print 1; println 2; printf('OUT: %s%n', 'x'); println()
+### spread_nested
+println "OUT: " + [[1, 2], [3]]*.size() + [*1..3, *[4]] + [a: 1, *: [b: 2]] + ['ab', 'c']*.toUpperCase()*.toLowerCase()
+### nested_gstring
+def x = [a: [b: 'c']]; println "OUT: ${x.a.b} $x.a.b ${"in ${x.a.b.toUpperCase()}"} ${-> 'lazy'}"
+### gap_gstring_lazy
+def n = 1; def g = "${-> n} ${n}"; n = 2; println "OUT: " + g
+### ternary_chain
+def x = null; println "OUT: " + (x ?: 'd') + (x?.foo?.bar) + (x == null ? 'n' : 'y'); x ?= 5; println "OUT: " + x
+### command_chain
+class Dsl { def r = []; def take(x) { r << x; this }; def of(y) { r << y; this } }
+def d = new Dsl(); d.with { take 1 of 2 }; println "OUT: " + d.r
+### command_chain_prop
+def show = { it }; def square_root = { Math.sqrt(it) }; def please(a) { [the: { what -> [of: { n -> a(what(n)) }] }] }
+println "OUT: " + (please(show).the(square_root).of(100) as int)
+### observable_sort_stable
+println "OUT: " + ['b1', 'a1', 'b0'].sort { it[0] }
+### bitset_groupby_multi
+println "OUT: " + [[a: 1, b: 2], [a: 1, b: 3]].groupBy({ it.a }, { it.b })
+### collections_util
+def l = [3, 1, 2]; Collections.sort(l); Collections.reverse(l); println "OUT: " + l + Collections.max(l) + Collections.nCopies(2, 'x') + Collections.emptyList() + Collections.frequency([1, 1], 1)
+### system_props
+println "OUT: " + (System.nanoTime() > 0) + (System.currentTimeMillis() > 0) + System.lineSeparator().size() + System.identityHashCode(null)
+### thread_sleep_sync
+def lock = new Object(); synchronized (lock) { println "OUT: s" }
+### operator_all
+class V { int x; V plus(V o) { new V(x: x + o.x) }; V negative() { new V(x: -x) }; V positive() { this }; V bitwiseNegate() { new V(x: ~x) }; boolean equals(o) { x == o.x }; int hashCode() { x }; def getAt(i) { x * i }; V next() { new V(x: x + 1) }; boolean asBoolean() { x != 0 }; V or(V o) { new V(x: x | o.x) }; V rightShift(int n) { new V(x: x >> n) }; int compareTo(o) { 0 } }
+def v = new V(x: 2); println "OUT: " + (v + v).x + (-v).x + (~v).x + v[4] + (v ? 1 : 0) + (v | new V(x: 1)).x + (v >> 1).x + (v == new V(x: 2)); v++; println "OUT: " + v.x
+### operator_astype
+class T { int c; def asType(Class k) { k == String ? c + 'C' : null } }; println "OUT: " + (new T(c: 5) as String)
+### var_scoping
+def x = 1; def f = { def y = x + 1; { -> y + x }() }; println "OUT: " + f()
+### static_init
+class A { static List l = []; static { l << 1 }; static int n = 2; { l << 3 } }; new A(); println "OUT: " + A.l + A.n
+### inner_enum_iface
+class A { enum M { ON, OFF }; interface Z { int q() }; M m = M.OFF }; println "OUT: " + new A().m + A.M.ON
+### anonymous_iface
+interface Op { int ap(int a, int b) }
+def add = new Op() { int ap(int a, int b) { a + b } }; println "OUT: " + add.ap(1, 2)
+### comparable_sort
+class V implements Comparable<V> { int n; int compareTo(V o) { n <=> o.n }; String toString() { 'v' + n } }
+println "OUT: " + [new V(n: 2), new V(n: 1)].sort() + [new V(n: 2), new V(n: 1)].max() + (new V(n: 2) > new V(n: 1)) + (new V(n: 1) == new V(n: 1))
+### expando
+def e = new Expando(n: 1); e.hi = { -> 'hi' + n }; println "OUT: " + e.n + e.hi()
+### gap_observable_configslurper
+println "OUT: " + new ConfigSlurper().parse('a.b = 1').a.b
+### async_none
+def p = { x -> x }; println "OUT: " + p(3)
+### nullsafe_index
+def l = null; println "OUT: " + l?[0] + [1]?[0]
+### identity_ops_2
+def a = [1]; def b = [1]; println "OUT: " + (a === b) + (a !== b) + a.is(a) + (a == b)
+### in_ops_2
+println "OUT: " + (1 in [1, 2]) + (3 !in [1]) + ('a' in [a: 1]) + (1 in 0..5) + (1 in Integer)
+### elvis_method_chain
+println "OUT: " + ([:]?.a ?: [b: 1]).b + ([] ?: 'e') + (0 ?: 'z')
+### assert_msg
+try { assert false : 'why' } catch (AssertionError e) { println "OUT: " + e.message.contains('why') }
+### long_loop
+long t = 0; for (int i = 0; i < 1000; i++) { if (i % 2) continue; t += i }; println "OUT: " + t
+### nested_break
+outer: for (i in 1..3) { for (j in 1..3) { if (j == 2) continue outer; if (i == 3) break outer; println "OUT: $i$j" } }
+### do_while_2
+def i = 0; do { i++ } while (i < 3); println "OUT: " + i
+### setter_side_effects
+class A { def log = []; void setN(v) { log << v } }; def a = new A(); a.n = 1; a.with { n = 2 }; new A(n: 3); println "OUT: " + a.log
+### operatorrename
+import groovy.transform.OperatorRename
+class V { int x; V add(V o) { new V(x: x + o.x) } }
+@OperatorRename(plus = 'add') class T { def go() { (new V(x: 1) + new V(x: 2)).x } }
+println "OUT: " + new T().go()
+### delegatesto
+def cfg(@DelegatesTo(StringBuilder) Closure c) { def sb = new StringBuilder(); c.delegate = sb; c.resolveStrategy = Closure.DELEGATE_ONLY; c(); sb.toString() }
+println "OUT: " + cfg { append 'x' }
+### varargs_mix
+def f(String a, Object... r) { a + r.length + r.toList() }; println "OUT: " + f('x') + f('x', 1, 2) + f('x', [1, 2] as Object[])
+### named_args
+def f(Map m, x) { m.a + x }; println "OUT: " + f(a: 1, 2) + f(3, a: 4)
+### rx_while_find
+def m = 'a1b22c333' =~ /\d+/
+def out = []; while (m.find()) { out << m.group() }
+println "OUT: $out"
+### rx_named_group
+def m = 'John 42' =~ /(?<name>\w+) (?<age>\d+)/
+println "OUT: ${m.matches()} ${m.group('name')} ${m.group('age')} ${m[0][1]}"
+### rx_flags
+println "OUT: ${'HELLO' ==~ /(?i)hello/} ${'a\nb' =~ /(?s)a.b/ ? 'y' : 'n'} ${'Hello'.replaceAll(/(?i)L/, '_')}"
+### rx_posix
+println "OUT: ${'ab1' ==~ /\p{Alpha}+\d/} ${'x.y'.split(/\Q.\E/).toList()} ${'a  b'.replaceAll(/\h+/, '-')}"
+### rx_groups_closure
+println "OUT: ${'k1=v1;k2=v2'.replaceAll(/(\w+)=(\w+)/) { all, k, v -> "$v:$k" }}"
+### rx_groups_list
+println "OUT: ${'a=1'.replaceAll(/(\w)=(\d)/) { it[2] + it[1] }}"
+### rx_dollar
+println "OUT: ${'john smith'.replaceAll(/(\w+) (\w+)/, '$2 $1')} ${'a'.replaceAll('a', '\\$x')}"
+### rx_start_end
+def m = 'xxabc' =~ /abc/
+m.find()
+println "OUT: ${m.start()} ${m.end()} ${m.groupCount()}"
+### rx_each
+def r = []; ('a1b2' =~ /([a-z])(\d)/).each { all, l, d -> r << l + d + all }
+println "OUT: $r ${('a1b2' =~ /\d/).collect { it }} ${('aa' =~ /a/).count}"
+### class_eq
+println "OUT: ${'a'.class == String} ${1.class == Integer} ${[].class == ArrayList} ${1.class.simpleName} ${'a'.getClass().name}"
+### class_switch
+def f(x) { switch (x) { case Integer: return 'int'; case String: return 'str'; case List: return 'list'; case Map: return 'map'; case null: return 'null'; case ~/z.*/: return 'z'; default: return 'other' } }
+println "OUT: ${f(1)} ${f('a')} ${f([])} ${f([:])} ${f(null)} ${f(1.5)}"
+### grep_type
+println "OUT: ${[1, 'a', 2.5, null, [1]].grep(Integer)} ${[1, 'a', 'b'].grep(String)} ${[1, null, 0, 2].grep()} ${['ab', 'cd'].grep(~/a.*/)} ${[1, 5, 9].grep(2..6)}"
+### in_type
+println "OUT: ${1 in Integer} ${'a' in String} ${1 in [1, 2]} ${'k' in [k: 1]} ${3 in 1..5} ${'x' !in ['x']}"
+### ctor_map
+class A { Map m; String s; A(Map m, String s = 'd') { this.m = m; this.s = s } }
+def a = new A(x: 1, y: 2)
+println "OUT: ${a.m} ${a.s} ${new A(q: 1, 'z').s}"
+### ctor_setter
+class A { private int n; int calls = 0
+  void setN(int v) { n = v * 2; calls++ }
+  int getN() { n } }
+def a = new A(n: 3); a.n = 5
+println "OUT: ${a.n} ${a.calls} ${a.with { n = 1; n }}"
+### callable_obj
+class Adder { int k; def call(x) { x + k } }
+def add = new Adder(k: 2)
+println "OUT: ${add(3)} ${[1, 2].collect { add(it) }}"
+### map_int_keys
+def m = [1: 'a', 2: 'b']; m[3] = 'c'; m.put(4, 'd')
+println "OUT: ${m} ${m[1]} ${m.keySet().sum()} ${m.collect { k, v -> k + 1 }} ${m.containsKey(2)} ${m.find { it.key > 2 }.value}"
+### map_mixed_keys
+def k = 'x'; def m = [(k): 1, (true): 2, 'a b': 3]
+println "OUT: ${m} ${m.x} ${m[true]} ${m.'a b'}"
+### map_int_order
+def m = [3: 'c', 1: 'a', 2: 'b']; m.remove(1); m[1] = 'z'
+println "OUT: ${m} ${m.sort()} ${m*.key}"
+### map_equality
+println "OUT: ${[a: 1, b: [2, 3]] == [b: [2, 3], a: 1]} ${[a: 1] == [a: 2]} ${[1, [a: 2]] == [1, [a: 2]]} ${[1, 2] as Set == [2, 1] as Set}"
+### map_entry_print
+def e = [a: 1].entrySet().first(); println "OUT: $e ${e.key} ${e.value} ${[a: 1, b: 2].max { it.value }} ${[b: 1, a: 2].sort { it.value }}"
+### immutable_list
+def l = [1, 2].asImmutable(); try { l << 3; println 'OUT: no' } catch (UnsupportedOperationException e) { println 'OUT: uoe' }
+def m = [a: 1].asImmutable(); try { m.b = 2; println 'OUT: no' } catch (UnsupportedOperationException e) { println "OUT: $m" }
+def u = Collections.unmodifiableList([1]); try { u.add(2); println 'OUT: no' } catch (UnsupportedOperationException e) { println "OUT: $u" }
+### default_tostring
+class A {}
+def a = new A(); println "OUT: ${a.toString() ==~ /A@[0-9a-f]+/} ${a.toString() == a.toString()} ${a == a} ${a == new A()} ${a.hashCode() == a.hashCode()}"
+### enum_range
+enum D { MON, TUE, WED, THU }
+println "OUT: ${(D.MON..D.WED).toList()} ${D.TUE in (D.MON..D.WED)} ${D.MON < D.TUE} ${D.WED.previous()} ${D.THU.next()} ${D.values()*.name()} ${D.valueOf('TUE').ordinal()}"
+### enum_fields_2
+enum P { EARTH(5.97, 6.37), MARS(0.64, 3.39); final double mass, r; P(double m, double r) { mass = m; this.r = r }
+  double g() { mass / (r * r) }
+  static P big() { values().max { it.mass } } }
+println "OUT: ${P.big()} ${P.MARS.mass} ${P.EARTH.g() > P.MARS.g()} ${P.find { it.r < 4 }}"
+### builder_simple
+import groovy.transform.builder.*
+@Builder(builderStrategy = SimpleStrategy, prefix = '') class A { String a; int b }
+def x = new A().a('q').b(3); println "OUT: ${x.a}${x.b}"
+### builder_immutable
+import groovy.transform.*; import groovy.transform.builder.Builder
+@Builder class A { String a; int b }
+println "OUT: ${A.builder().b(3).a('z').build().with { a + b }}"
+### ts_super
+import groovy.transform.*
+@ToString class A { int x = 1 }
+@ToString(includeSuper = true, includeNames = true) class B extends A { int y = 2 }
+@ToString(includeSuperProperties = true) class C extends A { int z = 3 }
+println "OUT: ${new B()} ${new C()} ${new A()}"
+### ts_parent_custom
+import groovy.transform.*
+class A { String toString() { 'custom' } }
+@ToString class B extends A { int y = 2 }
+class C extends B { }
+println "OUT: ${new B()} ${new A()} ${new C()}"
+### eq_super
+import groovy.transform.*
+@EqualsAndHashCode class A { int x }
+@EqualsAndHashCode(callSuper = true) class B extends A { int y }
+println "OUT: ${new B(x: 1, y: 2) == new B(x: 1, y: 2)} ${new B(x: 9, y: 2) == new B(x: 1, y: 2)} ${[new B(x: 1), new B(x: 1)].unique().size()} ${new HashSet([new A(x: 1), new A(x: 1)]).size()}"
+### tuple_defaults
+import groovy.transform.*
+@TupleConstructor class P { String a; int b = 7; List c = [1] }
+def p = new P('x'); println "OUT: ${p.a}${p.b}${p.c} ${new P('y', 8, [2]).c} ${new P(b: 3).b}"
+### tuple_super_call
+import groovy.transform.*
+@TupleConstructor class A { int x; int y }
+class B extends A { int z; B(int a, int b, int c) { super(a, b); z = c } }
+def b = new B(1, 2, 3); println "OUT: ${b.x}${b.y}${b.z}"
+### immutable_colls
+import groovy.transform.*
+@Immutable class A { List xs; Map m }
+def src = [1, 2]; def a = new A(src, [a: 1]); src << 3
+println "OUT: ${a.xs}"; try { a.xs << 4; println 'OUT: no' } catch (UnsupportedOperationException e) { println 'OUT: ro' }
+### immutable_named_default
+import groovy.transform.*
+@Immutable class A { String n; int k = 5; A plus(A o) { new A(n + o.n, k + o.k) } }
+println "OUT: ${new A(n: 'a')} ${new A(k: 1, n: 'b') + new A('c', 2)} ${new A('x', 1) == new A(n: 'x', k: 1)}"
+### lazy_static
+class A { static int n = 0; @Lazy static def big = { n++; 'v' }(); @Lazy List xs = { n++; [1] }() }
+def before = A.n; A.big; A.big; def a = new A(); a.xs; a.xs; println "OUT: $before ${A.n}"
+### delegate_user
+interface Speak { def talk() }
+class Dog implements Speak { String name = 'rex'
+  def talk() { "woof $name" }
+  def run(int n) { "ran $n" } }
+class Owner { @Delegate Dog dog = new Dog(); def run(int n) { 'owner ' + dog.run(n) } }
+def o = new Owner(); println "OUT: ${o.talk()} ${o.run(2)} ${o.name} ${o instanceof Speak}"
+### delegate_map
+class M { @Delegate Map m = [:]; def total() { values().sum() } }
+def m = new M(); m.put('a', 1); m.b = 2; m['c'] = 3
+println "OUT: ${m.size()} ${m.get('a')} ${m.containsKey('c')}"
+### memo_list_args
+import groovy.transform.Memoized
+class A { int n = 0; @Memoized def f(List a, b) { n++; a.size() + b } }
+def a = new A(); a.f([1], 1); a.f([1], 1); a.f([2, 3], 1); println "OUT: ${a.n}"
+### memo_script
+import groovy.transform.Memoized
+@Memoized long fib(int n) { n < 2 ? n : fib(n - 1) + fib(n - 2) }
+println "OUT: ${fib(60)}"
+### tailrec_if
+import groovy.transform.TailRecursive
+@TailRecursive def gcd(int a, int b) { if (b == 0) return a; return gcd(b, a % b) }
+class T { @TailRecursive def down(n, acc = 0) { if (n == 0) { acc } else { down(n - 1, acc + 1) } } }
+println "OUT: ${gcd(48, 18)} ${new T().down(20000, 0)}"
+### category_multi
+class StrCat { static String twice(String s) { s * 2 }
+  static int getVowels(String s) { s.findAll(/[aeiou]/).size() } }
+class IntCat { static twice(Integer i) { i * 2 } }
+use(StrCat, IntCat) { println "OUT: ${'ab'.twice()} ${4.twice()} ${'aeb'.vowels}" }
+try { 'ab'.twice(); println 'OUT: no' } catch (MissingMethodException e) { println "OUT: ${e.method}" }
+### category_this
+@groovy.lang.Category(List) class LC { def second() { this[1] }
+  def twiceSize() { this.size() * 2 }
+  def mapped() { this.collect { it + this.size() } } }
+use(LC) { println "OUT: ${[1, 2].second()} ${[1, 2].twiceSize()} ${[1, 2].mapped()}" }
+### metaclass_builtin
+Integer.metaClass.times2 = { -> delegate * 2 }
+String.metaClass.getShout = { -> delegate.toUpperCase() + '!' }
+println "OUT: ${4.times2()} ${'a'.shout}"
+### metaclass_obj
+class A { def f() { 'orig' } }
+A.metaClass.g = { x -> "g$x" + f() }
+def a = new A(); println "OUT: ${a.g(1)}"
+### log_ann
+@groovy.util.logging.Log class A { def f() { log.fine('x'); 'ok' } }
+println "OUT: ${new A().f()}"
+### autoimpl
+import groovy.transform.AutoImplement
+interface I { int n(); String s(); boolean b() }
+@AutoImplement class A implements I { String s() { 'mine' } }
+def a = new A(); println "OUT: ${a.n()} ${a.s()} ${a.b()}"
+### deque_ops
+def d = new ArrayDeque([1, 2]); d.push(0); d.addLast(3); d.offerFirst(-1)
+println "OUT: ${d.toList()} ${d.pop()} ${d.poll()} ${d.pollLast()} ${d.peek()} ${d.size()}"
+def s = new Stack(); s.push(1); s.push(2); println "OUT: ${s.peek()} ${s.pop()} ${s}"
+def q = new LinkedList(); q.add(1); q.add(2); println "OUT: ${q.poll()} ${q.peek()}"
+### treeset_ops
+def t = new TreeSet([5, 1, 3]); t << 2
+println "OUT: ${t} ${t.first()} ${t.last()} ${t.headSet(3)} ${t.ceiling(4)} ${t.floor(4)}"
+### treemap_ops
+def t = new TreeMap([b: 1, a: 2]); t.c = 0; t['0'] = 9
+println "OUT: ${t} ${t.firstKey()} ${t.lastKey()} ${t.headMap('b')} ${t.collect { it.key }}"
+### treemap_cmp
+def t = new TreeMap({ a, b -> b <=> a }); t.a = 1; t.c = 2; t.b = 3; println "OUT: $t"
+### random_seed
+def r = new Random(42); println "OUT: ${r.nextInt(100)} ${r.nextInt(16)} ${r.nextInt()} ${r.nextBoolean()} ${r.nextDouble()} ${r.nextGaussian()}"
+### json_objects
+import groovy.json.*
+class A { int n = 1; String s = 'é"x'; List l = [1, [a: null]] }
+println "OUT: ${JsonOutput.toJson(new A())} ${JsonOutput.toJson([d: new Date(0), e: 1.5])}"
+println "OUT: ${JsonOutput.prettyPrint('{"a":[1,2],"b":{"c":"d"}}').replace('\n', '|')}"
+### json_builder_nested
+import groovy.json.*
+def b = new JsonBuilder(); b { name 'x'; tags 'a', 'b'; inner { k 1 } }
+println "OUT: $b ${b.content.name}"
+### collectors_more
+import java.util.stream.*
+def w = ['apple', 'bob', 'cat', 'alice']
+println "OUT: ${w.stream().collect(Collectors.toMap({ it }, { it.size() }))} ${w.stream().collect(Collectors.groupingBy({ it[0] }, Collectors.counting()))} ${w.stream().collect(Collectors.partitioningBy { it.size() > 3 })}"
+### tuple_ops
+def (a, b) = new Tuple2('x', 1); def t = Tuple.tuple(1, 2, 3); println "OUT: $a $b ${t.v3} ${t == new Tuple3(1, 2, 3)} ${t.size()}"
+### math_static
+println "OUT: ${Math.floorMod(-3, 5)} ${Math.abs(-2)} ${Math.max(1, 2)} ${Math.hypot(3, 4) as int} ${Math.round(2.5)} ${Math.signum(-2.5d) as int}"
+### fmt_more
+println "OUT: ${String.format('%05.2f|%-6s|%+d|%,d|%x|%b|%c|%e', 3.14159, 'ab', 5, 1234567, 255, true, 'z' as char, 12345.678)} ${sprintf('%s-%2$s-%1$s', 'a', 'b')}"
+### setscale
+println "OUT: ${2.345.setScale(2, java.math.RoundingMode.HALF_UP)} ${2.5.setScale(0, java.math.RoundingMode.HALF_EVEN)} ${(10 as BigDecimal).divide(3 as BigDecimal, 3, java.math.RoundingMode.DOWN)} ${1.55.round(1)}"
+### nested_class_ref
+class Outer { static class In { def v = 3 }
+  enum Mode { ON, OFF }
+  static int K = 4 }
+println "OUT: ${new Outer.In().v} ${Outer.Mode.ON} ${Outer.K} ${Outer.Mode.values().size()}"
+### closure_default_arity
+def c = { a, b = 2, c = 3 -> a + b + c }; println "OUT: ${c(1)} ${c(1, 1)} ${c.maximumNumberOfParameters} ${c.curry(5)(1)}"
+### vararg_mix
+def f(String s, int... n) { "$s${n.size()}" }
+def g(Object... o) { o.size() }
+println "OUT: ${f('a')} ${f('a', 1, 2)} ${f('a', [1, 2, 3] as int[])} ${g(1, [2, 3])} ${g([1, 2] as Object[])} ${g()}"
+### closure_vararg
+def c = { String s, Object... r -> s + r.size() }; println "OUT: ${c('a')} ${c('a', 1, 2)}"
+### op_rename
+import groovy.transform.OperatorRename
+class V { int n; def add(V o) { new V(n: n + o.n) }
+  def minusOne() { n - 1 } }
+class T { @OperatorRename(plus = 'add') def f(a, b) { (a + b).n } }
+println "OUT: ${new T().f(new V(n: 1), new V(n: 2))}"
+### compare_ops
+class M implements Comparable<M> { int c; int compareTo(M o) { c <=> o.c } }
+println "OUT: ${new M(c: 1) < new M(c: 2)} ${new M(c: 1) == new M(c: 1)} ${[new M(c: 3), new M(c: 1)].max().c} ${(new M(c: 3) <=> new M(c: 1))}"
+### string_ops_more
+println "OUT: ${'abc'[0..1]} ${'abc'[-1]} ${'a,b,,'.split(',').toList()} ${'hello world'.split().toList()} ${'abc'.reverse()} ${'a' * 3} ${'abc' - 'b'} ${'Abc'.uncapitalize()} ${'x'.center(5, '*')} ${'abc'.bytes.toList()} ${'a-b'.tokenize('-')}"
+### multi_assign_swap
+def (a, b) = [1, 2]; (a, b) = [b, a]; def (c, d, e) = [1, 2]; println "OUT: $a$b$c$d$e"
+### spread_call
+def f(a, b, c) { "$a$b$c" }
+def l = [2, 3]; println "OUT: ${f(1, *l)} ${[0, *l]} ${[a: 1, *: [b: 2]]} ${['ab', 'c']*.size()}"
+### switch_arrow5
+def f(x) { switch (x) { case 1, 2 -> 'low'; case { it > 10 } -> 'high'; default -> 'mid' } }
+println "OUT: ${f(1)} ${f(20)} ${f(5)}"
+### static_nested_access
+class A { static x = 1; static inc() { x++; x }
+  def y() { x } }
+A.inc(); println "OUT: ${A.x} ${new A().y()} ${new A().x}"
+### trait_state
+trait Counter { int n = 0; def inc() { n += 1; this } }
+class C implements Counter { }
+def a = new C(), b = new C(); a.inc().inc(); b.inc(); println "OUT: ${a.n} ${b.n}"
+### gdk_misc5
+println "OUT: ${[1, 2, 3, 4].collate(3)} ${[3, 1, 2].toSorted()} ${[1, 2, 3].withCollectedKeys { it * 2 }}"
+### interface_private
+interface G { private String p() { 'p' }
+  default String d() { p() + 'd' }
+  static String s() { 's' } }
+class X implements G { }
+println "OUT: ${G.s()}"
+### nullsafe_chain
+def m = [a: [b: null]]; println "OUT: ${m?.a?.b?.c} ${m.z?.q} ${m.a?.b ?: 'dflt'} ${m?['a']}"
+### date_ops
+def d = new Date(0); println "OUT: ${(d + 1) - d} ${d.before(d + 1)} ${(d + 2).time}"
+### sum_mixed
+println "OUT: ${[1, 2.5].sum()} ${['a', 'b'].sum()} ${[[1], [2]].sum()} ${[1, 2].sum { it * 2 }} ${[1, 2].sum(10)} ${[1, 2, 3].average()}"
+### inject_noinit
+println "OUT: ${[1, 2, 3].inject { a, b -> a + b }} ${[a: 1].inject(0) { s, k, v -> s + v }} ${[1, 2].inject([]) { a, b -> a << b }}"
+### string_iter
+println "OUT: ${'abc'.collect { it * 2 }} ${'abc'.any { it == 'b' }} ${'a1'.findAll { it.isNumber() }} ${'abc'.eachWithIndex { c, i -> }} ${'hello'.count('l')}"
+### throw_custom
+class MyEx extends RuntimeException { int code; MyEx(String m, int c) { super(m); code = c } }
+try { throw new MyEx('bad', 3) } catch (IllegalStateException e) { println 'OUT: no' } catch (MyEx e) { println "OUT: ${e.message} ${e.code} ${e instanceof RuntimeException}" } finally { println 'OUT: fin' }
+### try_resources
+log = []
+class R implements Closeable { String n; List l; void close() { l << n } }
+try (def a = new R(n: 'a', l: log); def b = new R(n: 'b', l: log)) { log << 'body' }
+println "OUT: $log"
+### reserved_locals
+def delete = 1; def function = 2; def let = 3; def typeof = 4; def export = 5; def await = 6; def yield1 = 7; def with = 8; def debugger = 9
+delete += 1; def f = { arguments -> arguments + delete }
+println "OUT: ${delete + function + let + typeof + export + with + debugger + await} ${f(1)}"
+### reserved_params
+def f(function, delete = 2) { function + delete }
+class A { def delete = 1
+  def remove(x) { x + delete }
+  def m(eval) { [1].collect { delete -> delete + eval } } }
+println "OUT: ${f(1)} ${new A().remove(3)} ${new A().delete} ${new A().m(2)} ${[delete: 1, function: 2].delete}"
+### reserved_loop
+def r = []; for (delete in [1, 2]) { r << delete }; for (int function = 0; function < 2; function++) { r << function }
+try { throw new Exception('x') } catch (Exception function) { r << function.message }
+println "OUT: $r"
+### reserved_method
+def delete(x) { "del$x" }
+def eval(int x) { "e$x" }
+def eval(String x) { "s$x" }
+println "OUT: ${delete(1)} ${[1, 2].collect { delete(it) }} ${eval(1)} ${eval('q')} ${this.&delete.call(3)}"
+### tail_switch_nested
+def f(x) { switch (x) { case 1: if (x > 0) { 'pos' } else { 'neg' }; break; case 2: try { 'two' } finally { }; break; case 3: if (x > 5) { 'big' }; break; default: 'd' } }
+println "OUT: ${f(1)} ${f(2)} ${f(3)} ${f(4)}"
+### pattern_reserved
+def x = 'abc'; if (x instanceof String delete) { println "OUT: ${delete.size()}" }
+def (function, export) = [1, 2]; println "OUT: ${function + export}"

@@ -43,11 +43,31 @@ console.error=function(){__stdout.push("ERROR: "+Array.prototype.slice.call(argu
 console.warn=function(){__stdout.push("WARN: "+Array.prototype.slice.call(arguments).join(" "))};
 '''
 
-    /** Prints the collected stdout as JSON on the last line, which is what {@link #runJs} parses. */
-    private static final String EPILOGUE = '\n__realLog(JSON.stringify({stdout:__stdout}));'
+    /**
+     * Prints the collected stdout as JSON on the last line, which is what {@link #runJs} parses.
+     * The turns before it let what the source awaits finish and print first.
+     */
+    private static final String EPILOGUE = '\n(async function(){ for (var i = 0; i < 60; i++) await null; __realLog(JSON.stringify({stdout:__stdout})); })();'
 
     private static Class<?> runnerClass() {
         Thread.currentThread().contextClassLoader.loadClass('io.roastedroot.quickjs4j.core.Runner')
+    }
+
+    private static final Map<String, byte[]> COMPILED = new java.util.concurrent.ConcurrentHashMap<>()
+
+    /**
+     * An output's runtime, the part before the program mark, compiled once per distinct text: it is
+     * most of every output and the same in nearly all of them. The program then runs in the same
+     * engine, with what the runtime declares as globals, as they are on a page.
+     */
+    private static byte[] compiledRuntime(String runtime) {
+        COMPILED.computeIfAbsent(runtime) {
+            def names = (STUBS + runtime).findAll(/(?m)^var ([\w$]+)/) { all, n -> n }.unique()
+            def runner = runnerClass().builder().build()
+            try { runner.compile(STUBS + runtime + '\nglobalThis._self = undefined;' +
+                names.collect { "if (typeof ${it} !== 'undefined') globalThis.${it} = ${it};" }.join('')) }
+            finally { runner.close() }
+        }
     }
 
     /**
@@ -57,11 +77,13 @@ console.warn=function(){__stdout.push("WARN: "+Array.prototype.slice.call(argume
      * exception out of here: a spec asserting on 400 cases wants the failing case's message in
      * its report, not a stack trace that ends the run.
      */
-    static Map runJs(String js) {
+    static Map runJs(String js, String harness = null) {
         def runner = null
         try {
             runner = runnerClass().builder().build()
-            runner.compileAndExec(STUBS + '(function(){\n' + js + '\n}).call(globalThis);' + EPILOGUE)
+            int at = js.indexOf(GroovyJsEmitter.PROGRAM_MARK)
+            if (at >= 0) runner.exec(compiledRuntime(js.substring(0, at)))
+            runner.compileAndExec((at >= 0 ? '' : STUBS) + (harness ? harness + '\n' : '') + '(function(){\n' + (at >= 0 ? js.substring(at) : js) + '\n}).call(globalThis);' + EPILOGUE)
             def raw = runner.stdout()?.trim()
             def lines = raw ? raw.split('\n') as List : []
             def parsed = new groovy.json.JsonSlurper().parseText(lines ? lines[-1] : '{}')
@@ -84,7 +106,7 @@ console.warn=function(){__stdout.push("WARN: "+Array.prototype.slice.call(argume
     static Map transpileAndRun(String groovySource, String harness = null, String version = 'test') {
         def t = new GroovyJsEmitter(version).transpile(groovySource)
         if (!t.success) return [phase: 'transpile', success: false, stdout: '', error: (t.errors ?: []).join(' | '), js: null]
-        def r = runJs(harness ? (harness + '\n' + t.js) : t.js)
+        def r = runJs(t.js, harness)
         [phase: r.success ? 'ok' : 'execute', success: r.success, stdout: r.stdout, error: r.error, js: t.js]
     }
 

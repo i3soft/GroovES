@@ -17,7 +17,7 @@ import spock.lang.Unroll
  * {@code (--5)}, and {@code this.metaClass = mc} became an assignment to a call -- and a single
  * SyntaxError takes down the whole bundle, not just the statement that caused it.
  *
- * 66 of the 84 pass, ahead of the GrooScript library's own 55. The remaining 18 are listed in {@link #KNOWN_GAPS} with what each
+ * 71 of the 84 pass, ahead of the GrooScript library's own 55. The remaining 13 are listed in {@link #KNOWN_GAPS} with what each
  * one needs.
  */
 class GroovyJsUpstreamCorpusSpec extends Specification {
@@ -34,13 +34,8 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
         'gsTest_Misc/asts/simpleNative'     : '@GsNative getter among ordinary getters',
         'gsTest_Misc/doc/Metaprogramming'   : 'Class.metaClass.newProperty = { } on an instance metaClass',
         'gsTest_Misc/doc/Truth'             : 'new Object() is truthy in Groovy',
-        'gsTest_Classes/AddCategories'      : 'use(Category) { } -- no category mechanism',
-        'gsTest_Classes/AddingStuff'        : 'Class.metaClass.a = 5 / .static.c = { } -- runtime metaClass extension',
-        'gsTest_Classes/Categories'         : 'use(Category) { } -- no category mechanism',
-        'gsTest_Classes/DefaultMethodCall'  : 'obj() calling obj.call()',
         'gsTest_Classes/Mixins'             : 'Class.mixin OtherClass',
         'gsTest_Classes/Names'              : 'class.name carrying the package, and class.superclass.name',
-        'gsTest_Classes/StartingDelegate'   : '@Delegate -- the delegate\'s methods are not forwarded',
         'gsTest_Root/TestFileConversion'    : 'java.io.File -- no browser equivalent, and none wanted',
         'gsTest_Traits/Native'              : '@GsNative inside a trait',
         'gsTest_Traits/PrivateFields'       : 'a private trait field colliding by name with a method',
@@ -63,12 +58,12 @@ class GroovyJsUpstreamCorpusSpec extends Specification {
         KNOWN_GAPS.keySet().every { k -> cases.any { "${it.suite}/${it.name}" == k } }
     }
 
-    def "66 of the 84 upstream cases pass"() {
+    def "71 of the 84 upstream cases pass"() {
         when: 'the whole suite is run'
         def passed = cases.findAll { JsSandbox.transpileAndRun(it.src).success }
 
         then: 'ahead of GrooScript\'s own 55'
-        passed.size() == 66
+        passed.size() == 71
     }
 
     @Unroll

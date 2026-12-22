@@ -15,9 +15,9 @@ dependencies {
     api "org.apache.groovy:groovy:${groovyVersion}"
     api "org.apache.groovy:groovy-json:${groovyVersion}"   // SourceMapV3 writes the map with JsonOutput
 
-    testImplementation platform('org.spockframework:spock-bom:2.4-groovy-5.0')
+    testImplementation platform("org.spockframework:spock-bom:2.5-groovy-${groovyVersion.tokenize('.')[0]}.0")
     testImplementation 'org.spockframework:spock-core'
-    testImplementation 'io.roastedroot:quickjs4j:0.0.6'   // runs the emitted JavaScript in the specs, pure Java
+    testImplementation 'io.roastedroot:quickjs4j:0.2.0'   // runs the emitted JavaScript in the specs, pure Java
     testImplementation "org.apache.groovy:groovy-dateutil:${groovyVersion}"   // the GDK oracle runs Date methods in real Groovy
     testRuntimeOnly 'org.apache.ivy:ivy:2.5.3'   // makes @Grab live, so GrabIsInertSpec can fail
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -25,8 +25,7 @@ dependencies {
 
 test {
     useJUnitPlatform()
-    maxHeapSize = '1g'
-    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
+    maxHeapSize = '3g'      // one JVM: SpockConfig.groovy runs the cases in parallel inside it
 }
 
 // Maven Central through the Central Portal. Credentials and the signing key come from Gradle

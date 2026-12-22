@@ -103,6 +103,14 @@ class GroovyJsEmitter {
     private Map<String, String> _staticImports   // name -> the JavaScript it stands for
     private ClassNode _curRecord       // the record being emitted, when it is one
     private Map<String, Set<String>> _traitSuperRefs = [:]   // trait -> its methods some class calls as Trait.super.m()
+    private boolean _java = false, _meta = false     // which optional runtime modules the output needs
+    private Set<String> _assignOps = new HashSet<String>()   // plusAssign and friends the bundle defines (Groovy 6)
+    private Map<String, String> _opNames = [:]       // operator method -> its name under @OperatorRename
+    private Map<String, String> _classOpNames = [:]  // the same, for the class being emitted
+    private boolean _inCategory = false              // inside an @Category class, whose `this` is the receiver
+    private List<Object> _tail = null                // [parameters, method name] while emitting a @TailRecursive body
+    private Set<String> _warnings = new LinkedHashSet<String>()
+    private Set<String> _javaImports = new HashSet<String>()   // Java types imported by name
     private List<String> _pendingVars = []   // pattern variables waiting to be declared ahead of the statement being built
     // Bundle line of the current module's line 1, minus 1. Zero when the bundle was parsed
     // as one unit; non-zero once each source FILE is parsed separately, because the source
@@ -151,6 +159,7 @@ class GroovyJsEmitter {
             }
 
             emitPreamble()
+            int bodyStart = _sb.length()
 
             // User classes -- declared first (ES6 classes are not hoisted).
             // Traits and interfaces are NOT emitted as JS classes: a trait's members are
@@ -159,6 +168,10 @@ class GroovyJsEmitter {
             // _classNodesByName so member resolution still sees them, and both are registered
             // on the implementor for instanceof.
             _allClassNames = (userClasses.collect { simpleClassName(it) } as Set)
+            if (_ignored) userClasses.each { dropAnnotations(it) }
+            userClasses.each { cn -> cn.methods.each { if (ASSIGN_METHODS.containsValue(it.name)) _assignOps << it.name } }
+            if (GROOVY_MAJOR < 6) _assignOps.clear()     // before Groovy 6, x += y is always x = x.plus(y)
+            modules.each { mod -> mod.imports.each { if (it.type.name ==~ /(java|javax|groovy)\..*/) _javaImports << it.type.nameWithoutPackage } }
             // `import static java.lang.Math.max` makes a bare max(...) mean Math.max(...).
             // Not for org.grooscript: grooscript sources import toJsObj, toJavascript and toGroovy
             // from its GrooScript class, which no page defines -- the runtime supplies those names
@@ -199,14 +212,23 @@ class GroovyJsEmitter {
             _curLocals = new HashSet()
             modules.each { mod ->
                 _lineOffset = offsetOfModule(mod)
-                scriptStatements(mod).each { st ->
+                def sts = scriptStatements(mod)
+                // `await` at script level: what follows runs in an async function, because a
+                // classic script has no await of its own.
+                int firstAwait = sts.findIndexOf { usesAwaitKeyword(it) }
+                sts.eachWithIndex { st, i ->
+                    if (i == firstAwait) { line('(async () => {'); _indentN++; _inAsync = 1 }
                     if (excluded && referencesAny(st, excluded)) {
                         line('/* secured: statement omitted */')
                         return
                     }
                     emitStmt(st)
                 }
+                if (firstAwait >= 0) { _indentN--; _inAsync = 0; line('})();') }
             }
+            // The optional parts of the runtime, now that it is known whether anything needs them.
+            // The comment after them is where a tool that shows the output can cut the runtime off.
+            if (!_noRuntime) _sb.insert(bodyStart, (_meta ? RUNTIME_META + '\n' : '') + (_java ? RUNTIME_JAVA + '\n' : '') + PROGRAM_MARK + '\n')
 
             def js = resolveMarks()
             long __tMap = System.currentTimeMillis()
@@ -217,7 +239,7 @@ class GroovyJsEmitter {
             // measurements say is the SMALLEST of the three.
             def timings = [parse: __tEmit - __tParse, emit: __tMap - __tEmit, map: __tEnd - __tMap,
                            mappings: _mappings.size(), srcLen: src.length(), jsLen: js.length()]
-            [success: true, js: js, map: map, errors: [], warnings: [], source: version,
+            [success: true, js: js, map: map, errors: [], warnings: (_warnings as List), source: version,
              timings: timings, securedExcluded: (excluded as List)]
         } catch (Throwable t) {
             [success: false, js: null, map: null, source: version,
@@ -270,13 +292,17 @@ class GroovyJsEmitter {
      * True if this function body calls `.await()` in ITS OWN scope -- nested closures are
      * their own async boundary, so they are not descended into.
      */
-    private boolean hasAwait(ASTNode node) {
+    private boolean hasAwait(ASTNode node, boolean keywordOnly = false) {
         if (node == null) return false
         def found = [false]
         def v = new org.codehaus.groovy.ast.CodeVisitorSupport() {
             void visitMethodCallExpression(MethodCallExpression e) {
-                if (e.methodAsString == 'await' && !(e.arguments instanceof TupleExpression && e.arguments.expressions)) found[0] = true
+                if (!keywordOnly && e.methodAsString == 'await' && !(e.arguments instanceof TupleExpression && e.arguments.expressions)) found[0] = true
                 super.visitMethodCallExpression(e)
+            }
+            void visitStaticMethodCallExpression(StaticMethodCallExpression e) {
+                if (asyncOp(e) in ['await', 'toIterable', 'executeDeferScope']) found[0] = true
+                super.visitStaticMethodCallExpression(e)
             }
             void visitClosureExpression(ClosureExpression e) { }
         }
@@ -420,8 +446,36 @@ class GroovyJsEmitter {
     // Emit: preamble -- the D$ dispatch runtime (no gs.*; iOS 13.0-safe)
     // =====================================================================
 
+    /** The line between the inlined runtime and the program. */
+    static final String PROGRAM_MARK = '// ---- program ----'
+
+    private boolean _noRuntime = false
+
+    /**
+     * Leaves the runtime out of the output, for a page that loads {@link #runtime()} once in a
+     * file of its own and several transpiled files after it.
+     */
+    GroovyJsEmitter withoutRuntime() { _noRuntime = true; this }
+
+    private Set<String> _ignored = new HashSet<String>()
+
+    /**
+     * Treats the named AST transformations as if they were not in the source, {@code ignoring('Delegate')}:
+     * for code that already runs without their effect and depends on that.
+     */
+    GroovyJsEmitter ignoring(String... transforms) { _ignored.addAll(transforms); this }
+
+    private void dropAnnotations(ClassNode cn) {
+        List<AnnotatedNode> nodes = [(AnnotatedNode) cn]
+        nodes.addAll(cn.fields); nodes.addAll(cn.methods); nodes.addAll(cn.declaredConstructors)
+        nodes.each { AnnotatedNode n -> if (n.annotations) n.annotations.removeIf { AnnotationNode a -> _ignored.contains(a.classNode.nameWithoutPackage) } }
+    }
+
+    /** The whole runtime as one script, optional modules included. */
+    static String runtime() { RUNTIME_D + '\n' + RUNTIME_META + '\n' + RUNTIME_JAVA + '\n' }
+
     private void emitPreamble() {
-        _sb.append(RUNTIME_D).append('\n')
+        if (!_noRuntime) _sb.append(RUNTIME_D).append('\n')
     }
 
     /*
@@ -431,14 +485,312 @@ class GroovyJsEmitter {
      * Predicates are wrapped in Groovy truth. Closure arity picks (k,v) vs (entry) on maps
      * and extractor vs comparator on sort/min/max/unique.
      */
-    private static final String RUNTIME_D = loadRuntime()
+    private static final String RUNTIME_D = loadRuntime('runtime.js')
+    private static final String RUNTIME_META = loadRuntime('runtime-meta.js')
+    private static final String RUNTIME_JAVA = loadRuntime('runtime-java.js')
 
-    /** The D$ runtime is plain JavaScript in runtime.js, read once per JVM. */
-    private static String loadRuntime() {
-        def stream = GroovyJsEmitter.getResourceAsStream('runtime.js')
-        if (stream == null) throw new IllegalStateException('runtime.js is missing from the GroovES jar')
-        try { return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).stripTrailing() }
-        finally { stream.close() }
+    /**
+     * The runtime is plain JavaScript beside this class, read once per JVM. Its comment lines
+     * and indentation are for whoever reads the source, so they are left out of every output.
+     */
+    private static String loadRuntime(String name) {
+        def stream = GroovyJsEmitter.getResourceAsStream(name)
+        if (stream == null) throw new IllegalStateException(name + ' is missing from the GroovES jar')
+        try {
+            def out = new StringBuilder()
+            boolean first = true
+            for (String ln : new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split('\n')) {
+                def t = ln.trim()
+                if (t.isEmpty() || (!first && t.startsWith('//'))) continue
+                if (!first) out.append('\n')
+                out.append(t); first = false
+            }
+            return out.toString()
+        } finally { stream.close() }
+    }
+
+    // =====================================================================
+    // Groovy 6. The emitter is compiled against Groovy 5, so what only Groovy 6 has is known by name.
+    // =====================================================================
+
+    /** The Groovy that parses: its own version decides what a construct means. */
+    private static final int GROOVY_MAJOR = GroovySystem.version.tokenize('.')[0].toInteger()
+
+    private static final Map<String, String> ASSIGN_METHODS = ['+=': 'plusAssign', '-=': 'minusAssign', '*=': 'multiplyAssign', '/=': 'divAssign',
+        '%=': 'remainderAssign', '**=': 'powerAssign', '<<=': 'leftShiftAssign', '>>=': 'rightShiftAssign', '>>>=': 'rightShiftUnsignedAssign',
+        '&=': 'andAssign', '|=': 'orAssign', '^=': 'xorAssign']
+
+    /** A value the parser attached to a node under a key of this name, or null. */
+    private static Object metaOf(ASTNode n, String key) {
+        for (Map.Entry<?, ?> en : n.getNodeMetaData().entrySet()) if (en.key.toString() == key) return en.value
+        null
+    }
+
+    /** The call when {@code e} is one the parser wrote for async, await, defer or a generator. */
+    private static String asyncOp(Expression e) {
+        e instanceof StaticMethodCallExpression && ((StaticMethodCallExpression) e).ownerType.nameWithoutPackage == 'AsyncSupport' ? ((StaticMethodCallExpression) e).method : null
+    }
+
+    private String emitStaticCall(StaticMethodCallExpression e) {
+        def op = asyncOp(e)
+        if (op == null) return typeRef(simpleTypeName(e.ownerType.nameWithoutPackage)) + '.' + e.method + '(' + emitArgs(e.arguments) + ')'
+        _java = true
+        List<Expression> a = e.arguments instanceof TupleExpression ? ((TupleExpression) e.arguments).expressions : [e.arguments]
+        switch (op) {
+            case 'await': return _inAsync > 0 ? '(await D$.aw(' + emitExpr(a[0]) + '))' : 'D$.aw(' + emitExpr(a[0]) + ')'
+            case 'async': return 'D$.async(' + emitExpr(a[0]) + ')'
+            case 'asyncGenerator': return '(' + emitExpr(a[0]) + ')()'
+            case 'yieldReturn': return '(yield ' + emitExpr(a[1]) + ')'
+            case 'createDeferScope': return '[]'
+            case 'defer': return emitExpr(a[0]) + '.push(' + emitExpr(a[1]) + ')'
+            case 'executeDeferScope': return (_inAsync > 0 ? 'await ' : '') + 'D$.undefer(' + emitExpr(a[0]) + ')'
+            case 'toIterable': return 'D$.aiter(' + emitExpr(a[0]) + ')'
+            case 'closeIterable': return 'null'         // for-of closes what it walks
+        }
+        unsupported('the async operation ' + op, e)
+    }
+
+    /** A switch expression (Groovy 6 node): the statement form in a function of its own, whose yields return. */
+    @CompileDynamic
+    private String emitSwitchExpression(Expression e) {
+        def st = new SwitchStatement(e.expression, e.caseStatements, e.defaultStatement)
+        boolean waits = _inAsync > 0 && (e.caseStatements + [e.defaultStatement]).any { hasAwait(it) }
+        def savedLocals = _curLocals
+        _curLocals = new HashSet(_curLocals ?: [])
+        def saved = swapBuffer()
+        _indentN++
+        emitSwitch(st)
+        if (e.defaultStatement == null || e.defaultStatement instanceof EmptyStatement)
+            line('throw new (D$.exc("IllegalStateException"))("No case of the switch expression matches");')
+        _indentN--
+        def body = restoreBuffer(saved)
+        _curLocals = savedLocals
+        (waits ? '(await (async ' : '((') + '() => {\n' + body + indentStr() + '})()' + (waits ? ')' : ')')
+    }
+
+    @CompileDynamic
+    private static Expression yielded(Statement st) { st.expression }
+
+    /** Records something the output cannot do, where the caller can see it, and emits undefined. */
+    private String unsupported(String what, ASTNode at) {
+        _warnings << (at.lineNumber > 0 ? 'line ' + (at.lineNumber + _lineOffset) + ': ' : '') + what + ' is not supported'
+        '/* unsupported: ' + what.replace('*/', '') + ' */ undefined'
+    }
+
+    /** True when a statement awaits with the keyword of Groovy 6 in its own scope. */
+    private boolean usesAwaitKeyword(Statement st) { hasAwait(st, true) }
+
+    // =====================================================================
+    // AST transformations. They run after the phase this emitter reads, so each is carried out here.
+    // =====================================================================
+
+    private static AnnotationNode annOf(AnnotatedNode n, String... names) {
+        for (AnnotationNode a : n.annotations) if (names.contains(a.classNode?.nameWithoutPackage)) return a
+        null
+    }
+
+    /** An annotation member as strings: 'x', ['x', 'y'], X or [X, Y]. */
+    private List<String> annList(AnnotationNode a, String member) {
+        def v = a?.getMember(member)
+        if (v == null) return null
+        List<Expression> xs = v instanceof ListExpression ? ((ListExpression) v).expressions : [v]
+        xs.collect { Expression x -> x instanceof ConstantExpression ? ((ConstantExpression) x).value.toString() : x.text }.collectMany { String t -> t.split(/\s*,\s*/) as List<String> }
+    }
+
+    private static boolean annFlag(AnnotationNode a, String member, boolean dflt) {
+        def v = a?.getMember(member)
+        v instanceof ConstantExpression ? ((ConstantExpression) v).value == Boolean.TRUE : dflt
+    }
+
+    private static final List<String> DATA_ANNS = ['Canonical', 'Immutable']
+
+    /** The members a transform works on: properties, fields too when asked, then includes / excludes. */
+    private List<String> dataMembers(ClassNode cn, AnnotationNode a) {
+        List<String> names = cn.properties.findAll { !it.static }*.name
+        if (annFlag(a, 'includeSuperProperties', false)) {
+            def sn = _classNodesByName?.get(simpleTypeName(cn.superClass?.nameWithoutPackage))
+            // a constructor takes the parent's first, toString prints them last
+            if (sn != null) names = a.classNode.nameWithoutPackage == 'ToString' ? names + dataMembers(sn, a) : dataMembers(sn, a) + names
+        }
+        if (annFlag(a, 'includeFields', false)) names.addAll(cn.fields.findAll { !it.static && !it.synthetic && !it.name.startsWith('$') && !names.contains(it.name) }*.name)
+        def inc = annList(a, 'includes'), exc = annList(a, 'excludes')
+        if (inc) names = inc.findAll { names.contains(it) }
+        if (exc) names = names - exc
+        names
+    }
+
+    /** What the tuple constructor of this class takes, or null when it has none. */
+    private List<String> tupleMembers(ClassNode cn) {
+        def a = annOf(cn, 'TupleConstructor') ?: annOf(cn, 'Canonical', 'Immutable')
+        a == null ? null : dataMembers(cn, a)
+    }
+
+    private boolean isImmutable(ClassNode cn) { annOf(cn, 'Immutable') != null }
+
+    /** Methods the class's transforms generate and the class does not write itself. */
+    private List<String> generatedMethods(ClassNode cn) {
+        List<String> names = []
+        if (annOf(cn, 'ToString', 'Canonical', 'Immutable')) names << 'toString'
+        if (annOf(cn, 'EqualsAndHashCode', 'Canonical', 'Immutable')) { names << 'equals'; names << 'hashCode' }
+        if (annOf(cn, 'Sortable')) names << 'compareTo'
+        if (annOf(cn, 'AutoClone')) names << 'clone'
+        def own = cn.methods.findAll { !it.synthetic }*.name
+        names.findAll { !own.contains(it) }
+    }
+
+    private String jsList(List<String> xs) { '[' + xs.collect { jsStr(it) }.join(', ') + ']' }
+
+    /** What a class's transforms add after its declaration. */
+    private void emitTransforms(ClassNode cn, String name) {
+        if (!cn.annotations) return
+        def gen = generatedMethods(cn)
+        List<String> o = []
+        if (gen.contains('toString')) {
+            def a = annOf(cn, 'ToString') ?: annOf(cn, 'Canonical', 'Immutable')
+            def label = annFlag(a, 'includePackage', true) ? cn.name : cn.nameWithoutPackage
+            def names = annFlag(a, 'includeNames', false), skip = annFlag(a, 'ignoreNulls', false), sup = annFlag(a, 'includeSuper', false)
+            o << 'str: { n: ' + jsStr(label) + ', p: ' + jsList(dataMembers(cn, a)) + (names ? ', names: true' : '') + (skip ? ', skipNull: true' : '') + (sup ? ', sup: true' : '') + ' }'
+        }
+        if (gen.contains('equals')) {
+            def a = annOf(cn, 'EqualsAndHashCode') ?: annOf(cn, 'Canonical', 'Immutable')
+            o << 'eq: { p: ' + jsList(dataMembers(cn, a)) + (annFlag(a, 'callSuper', false) ? ', sup: true' : '') + ' }'
+        }
+        if (gen.contains('compareTo')) { def a = annOf(cn, 'Sortable'); o << 'sort: { p: ' + jsList(dataMembers(cn, a)) + (annFlag(a, 'reversed', false) ? ', rev: true' : '') + ' }' }
+        if (gen.contains('clone')) o << 'clone: true'
+        if (isImmutable(cn)) { def m = tupleMembers(cn); o << 'named: ' + jsList(m); o << 'ro: ' + jsList(m) }
+        if (annFlag(annOf(cn, 'Immutable', 'ImmutableOptions', 'RecordOptions'), 'copyWith', false)) o << 'copy: true'
+        if (o) { _meta = true; line('D$.data(' + name + ', { ' + o.join(', ') + ' });') }
+        def single = annOf(cn, 'Singleton')
+        if (single) { _meta = true; line('D$.singleton(' + name + ', ' + jsStr(annList(single, 'property')?.first() ?: 'instance') + ', ' + annFlag(single, 'strict', true) + ');') }
+        emitBuilder(cn, name)
+    }
+
+    private void emitBuilder(ClassNode cn, String name) {
+        def b = annOf(cn, 'Builder')
+        if (b == null) return
+        def strategy = b.getMember('builderStrategy')?.text ?: 'DefaultStrategy'
+        def prefix = annList(b, 'prefix')?.first()        // null when not given; '' is a prefix of its own
+        _meta = true
+        if (strategy.endsWith('SimpleStrategy')) line('D$.fluent(' + name + ', ' + jsList(dataMembers(cn, b)) + ', ' + jsStr(prefix == null ? 'set' : prefix) + ');')
+        else if (strategy.endsWith('DefaultStrategy')) line('D$.builder(' + name + ', ' + jsList(dataMembers(cn, b)) + ', ' + jsStr(prefix ?: '') + ', ' +
+            jsStr(annList(b, 'builderMethodName')?.first() ?: 'builder') + ', ' + jsStr(annList(b, 'buildMethodName')?.first() ?: 'build') + ');')
+        else unsupported('@Builder with ' + strategy, b)
+    }
+
+    private static final List<String> LOG_ANNS = ['Log', 'Slf4j', 'Log4j', 'Log4j2', 'Commons', 'PlatformLog', 'JBossLog']
+
+    /** The static log field one of the logging transforms adds, or null. */
+    private String logField(ClassNode cn) {
+        def a = cn.annotations ? annOf(cn, LOG_ANNS as String[]) : null
+        if (a == null) return null
+        def n = annList(a, 'value')?.first() ?: 'log'
+        fieldNamesOf(cn).contains(n) ? null : n
+    }
+
+    /** {@code @Lazy} on a field: its value is worked out at the first read. */
+    private void emitLazy(String target, Map mi) {
+        _meta = true
+        def ex = mi.expr != null ? emitExpr((Expression) mi.expr) : 'new ' + typeRef(simpleTypeName(((ClassNode) mi.type).nameWithoutPackage)) + '()'
+        line('D$.lazy(' + target + ', ' + jsStr((String) mi.name) + ', () => ' + (ex.startsWith('{') ? '(' + ex + ')' : ex) + ');')
+    }
+
+    private static final Map<String, String> DELEGATE_KINDS = [List: 'List', ArrayList: 'List', LinkedList: 'List', Collection: 'List', Set: 'List', HashSet: 'List', LinkedHashSet: 'List',
+        TreeSet: 'List', Deque: 'List', Queue: 'List', Map: 'Map', HashMap: 'Map', LinkedHashMap: 'Map', TreeMap: 'Map', Date: 'Date', String: 'String']
+
+    /** {@code @Delegate} on a field: the methods and properties of its type that this class does not have. */
+    private void emitDelegate(Map mi) {
+        _meta = true
+        def tn = simpleTypeName(((ClassNode) mi.type).nameWithoutPackage)
+        def target = (ClassNode) _classNodesByName?.get(tn)
+        def kind = target == null ? DELEGATE_KINDS.get(tn) : null
+        if (target == null && kind == null) { unsupported('@Delegate on a field of type ' + tn, (ClassNode) mi.type); return }
+        def names = target ? (collectAllMethods(target) as List<String>).findAll { !it.startsWith('<') && !it.startsWith('$') } : []
+        def props = target ? fieldNamesOf(target) as List<String> : []
+        line('D$.delegate(this, ' + jsStr((String) mi.name) + ', ' + (kind ? jsStr(kind) : 'null') + ', ' + jsList(names) + ', ' + jsList(props) + ');')
+    }
+
+    /** {@code use(A, B) { }}: each category with its methods and the type each one is for. */
+    private String emitUse(List<Expression> args) {
+        _meta = true
+        List<Expression> cats = args.size() == 2 && args[0] instanceof ListExpression ? ((ListExpression) args[0]).expressions : args.subList(0, args.size() - 1)
+        def list = cats.collect { Expression c ->
+            def cn = (ClassNode) _classNodesByName?.get(c.text)
+            if (cn == null) return unsupported('the category ' + c.text, c)
+            def self = annOf(cn, 'Category')
+            def of = self?.getMember('value')
+            def selfType = self ? (of != null ? typeToken(org.codehaus.groovy.ast.ClassHelper.make(of.text)) : 'null') : null
+            def ms = cn.methods.findAll { !it.synthetic && (self != null || (it.static && it.parameters.length > 0)) }
+            '[' + c.text + ', {' + ms.collect { it.name + ': [' + (selfType ?: typeToken(it.parameters[0].type)) + ']' }.unique().join(', ') + '}' + (self ? ', true' : '') + ']'
+        }
+        'D$.use([' + list.join(', ') + '], ' + emitExpr(args.last()) + ')'
+    }
+
+    private static Map<String, String> renamedOps(AnnotatedNode n) {
+        def a = n.annotations ? annOf(n, 'OperatorRename') : null
+        a == null ? [:] : a.members.collectEntries { String k, Expression v -> [(k): v.text] } as Map<String, String>
+    }
+
+    /** Checks @NullCheck puts at the start of a method or constructor. */
+    private void emitNullCheck(AnnotatedNode m, ClassNode cn, Parameter[] ps) {
+        if (!ps || (annOf(m, 'NullCheck') == null && (cn == null || annOf(cn, 'NullCheck') == null))) return
+        _meta = true
+        line('D$.nonNull(' + ps.collect { jsStr(it.name) + ', ' + js(it.name) }.join(', ') + ');')
+    }
+
+    /**
+     * What a method body needs before its first statement: a varargs parameter given one array IS
+     * that array, and @NullCheck looks at the arguments.
+     */
+    private void emitPrologue(MethodNode m, ClassNode cn) {
+        _opNames = _classOpNames
+        if (m.annotations && annOf(m, 'OperatorRename')) _opNames = _classOpNames + renamedOps(m)
+        emitVarargs(m.parameters)
+        emitNullCheck(m, cn, m.parameters)
+    }
+
+    private void emitVarargs(Parameter[] ps) {
+        if (!ps) return
+        def last = ps[ps.length - 1]
+        if (last.type?.isArray()) line(js(last.name) + ' = D$.' + (last.type.componentType.nameWithoutPackage == 'Object' ? 'va1' : 'va') + '(' + js(last.name) + ');')
+    }
+
+    /** {@code @TailRecursive}: a call to itself in tail position becomes the next turn of a loop. */
+    private void emitTailBody(MethodNode m, boolean implicitReturn) {
+        def saved = _tail
+        _tail = [m.parameters*.name, m.name]
+        line('_tail: while (true) {')
+        _indentN++
+        emitBody(m.code, implicitReturn)
+        line('return;')
+        _indentN--
+        line('}')
+        _tail = saved
+    }
+
+    /** The return of a tail-recursive method. False when the expression is not one this handles. */
+    private boolean emitTailReturn(Expression e) {
+        if (e instanceof TernaryExpression && !(e instanceof ElvisOperatorExpression)) {
+            line('if (' + boolExpr(((TernaryExpression) e).booleanExpression.expression) + ') {')
+            _indentN++; emitReturn(((TernaryExpression) e).trueExpression); _indentN--
+            line('} else {')
+            _indentN++; emitReturn(((TernaryExpression) e).falseExpression); _indentN--
+            line('}')
+            return true
+        }
+        if (!(e instanceof MethodCallExpression)) return false
+        def mc = (MethodCallExpression) e
+        List<String> ps = (List<String>) _tail[0]
+        List<Expression> args = mc.arguments instanceof TupleExpression ? ((TupleExpression) mc.arguments).expressions : []
+        boolean self = mc.implicitThis || (mc.objectExpression instanceof VariableExpression && ((VariableExpression) mc.objectExpression).name == 'this')
+        if (!self || mc.methodAsString != _tail[1] || args.size() != ps.size()) return false
+        line('[' + ps.collect { js(it) }.join(', ') + '] = [' + emitList(args) + '];')
+        line('continue _tail;')
+        true
+    }
+
+    private void emitReturn(Expression e) {
+        if (_tail != null && _clDepth == 0 && emitTailReturn(e)) return
+        line('return ' + emitExpr(e) + ';')
     }
 
     // =====================================================================
@@ -467,13 +819,14 @@ class GroovyJsEmitter {
                 // grooscript nativeJs("...raw js..."): emit the string argument VERBATIM as code
                 for (String ln : nativeJsRaw((MethodCallExpression) e).split('\n', -1)) rawLine(ln)
             }
+            else if (tail && _tail != null && _clDepth == 0) emitReturn(e)
             else {
                 def js = emitExpr(e)
                 if (js.startsWith('{')) js = '(' + js + ')'  // bare object-literal stmt parses as a block
                 line((tail ? 'return ' : '') + js + ';')
             }
         } else if (st instanceof ReturnStatement) {
-            line('return ' + emitExpr(st.expression) + ';')
+            emitReturn(st.expression)
         } else if (st instanceof IfStatement) {
             emitIf(st, tail)
         } else if (st instanceof WhileStatement) {
@@ -507,8 +860,10 @@ class GroovyJsEmitter {
             emitStmt(st.code, tail)
         } else if (st instanceof EmptyStatement) {
             // nothing
+        } else if (st.class.simpleName == 'YieldStatement') {
+            line('return ' + emitExpr(yielded(st)) + ';')
         } else {
-            line('/* TODO-stmt: ' + st.class.simpleName + ' */')
+            line(unsupported(st.class.simpleName, st) + ';')
         }
     }
 
@@ -556,8 +911,10 @@ class GroovyJsEmitter {
             // for-in var must be `let`: Groovy allows reassigning the loop variable
             // in the body (e.g. `for (d in id) { d = +d }`);
             // a `const` loop var throws "Assignment to constant variable" at runtime.
-            if (idx) line(label + "for (let [${idx}, ${v}] of D\$.iter(${emitExpr(coll)}).entries()) {".toString())
-            else line(label + "for (let ${v} of D\$.iter(${emitExpr(coll)})) {".toString())
+            if (idx) line(label + "for (let [${js(idx)}, ${js(v)}] of D\$.iter(${emitExpr(coll)}).entries()) {".toString())
+            else if (v.startsWith('$__forAwait') || (coll instanceof VariableExpression && ((VariableExpression) coll).name.startsWith('$__forAwaitSource')))
+                line(label + "for await (let ${js(v)} of ${emitExpr(coll)}) {".toString())
+            else line(label + "for (let ${js(v)} of D\$.iter(${emitExpr(coll)})) {".toString())
         }
         _indentN++; emitStmt(st.loopBlock); _indentN--
         line('}')
@@ -594,7 +951,7 @@ class GroovyJsEmitter {
         _indentN++; emitStmt(st.tryStatement, tail); _indentN--
         def cs = st.catchStatements
         if (cs.size() == 1 && isCatchAll(cs[0])) {
-            line('} catch (' + cs[0].variable.name + ') {')
+            line('} catch (' + js(cs[0].variable.name) + ') {')
             def saved = _curLocals
             _curLocals = new HashSet(_curLocals ?: []); _curLocals << cs[0].variable.name
             _indentN++; emitStmt(cs[0].code, tail); _indentN--
@@ -611,7 +968,7 @@ class GroovyJsEmitter {
                 def saved = _curLocals
                 _curLocals = new HashSet(_curLocals ?: []); _curLocals << c.variable.name
                 _indentN++
-                line('let ' + c.variable.name + ' = _e$;')
+                line('let ' + js(c.variable.name) + ' = _e$;')
                 emitStmt(c.code, tail)
                 _indentN--
                 _curLocals = saved
@@ -680,7 +1037,9 @@ class GroovyJsEmitter {
             !(((ExpressionStatement) sts[n - 2]).expression instanceof DeclarationExpression)) {
             for (int i = 0; i < n - 1; i++) emitStmt((Statement) sts[i], i == n - 2)
         } else {
-            for (int i = 0; i < n; i++) emitStmt((Statement) sts[i], lastCase && !endsInBreak && i == n - 1)
+            // { yield x }, or an if whose branches give the value: the break stays for a path without one
+            int last = endsInBreak ? n - 2 : lastCase ? n - 1 : -1
+            for (int i = 0; i < n; i++) emitStmt((Statement) sts[i], i == last)
         }
     }
 
@@ -723,7 +1082,7 @@ class GroovyJsEmitter {
         if (e instanceof DeclarationExpression) return emitDeclaration(e)
         if (e instanceof BinaryExpression) return emitBinary(e)
         if (e instanceof MethodCallExpression) return emitMethodCall(e)
-        if (e instanceof StaticMethodCallExpression) return typeRef(simpleTypeName(e.ownerType.nameWithoutPackage)) + '.' + e.method + '(' + emitArgs(e.arguments) + ')'
+        if (e instanceof StaticMethodCallExpression) return emitStaticCall(e)
         if (e instanceof PropertyExpression) return emitProperty(e)       // AttributeExpression too
         if (e instanceof ClosureExpression) return emitClosure(e)         // LambdaExpression too
         if (e instanceof ListExpression) return '[' + emitList(e.expressions) + ']'
@@ -735,8 +1094,8 @@ class GroovyJsEmitter {
 
     /** The expression kinds that are not the everyday ones; kept apart so each method stays small enough to compile early. */
     private String emitOtherExpr(Expression e) {
-        if (e instanceof ElvisOperatorExpression)
-            return "((_e)=>D\$.truthy(_e)?_e:${emitExpr(e.falseExpression)})(${emitExpr(e.trueExpression)})".toString()
+        if (e instanceof ElvisOperatorExpression) return elvis(e.trueExpression, e.falseExpression)
+        if (e.class.simpleName == 'SwitchExpression') return emitSwitchExpression(e)
         if (e instanceof TernaryExpression)
             return '(' + boolExpr(e.booleanExpression.expression) + ' ? ' + emitExpr(e.trueExpression) + ' : ' + emitExpr(e.falseExpression) + ')'
         if (e instanceof NotExpression) return '!D$.truthy(' + emitExpr(e.expression) + ')'
@@ -755,7 +1114,7 @@ class GroovyJsEmitter {
         if (e instanceof BitwiseNegationExpression) {
             def inner = e.expression
             if (inner instanceof GStringExpression || (inner instanceof ConstantExpression && ((ConstantExpression) inner).value instanceof String))
-                return 'new RegExp(' + emitExpr(inner) + ')'
+                return 'D$.re(' + emitExpr(inner) + ')'
             return 'D$.bneg(' + emitExpr(inner) + ')'
         }
         if (e instanceof PostfixExpression) return emitIncDec(e.expression, e.operation.text, false)
@@ -771,9 +1130,19 @@ class GroovyJsEmitter {
         // (String::toUpperCase) or a constructor (Box::new), and only the value tells.
         if (e instanceof MethodReferenceExpression) return "D\$.mref(${emitExpr(e.expression)}, ${emitExpr(e.methodName)})".toString()
         // .& method pointer -> bound function ref.
+        if (e instanceof MethodPointerExpression && !_curClassName && e.expression.text == 'this' && _scriptNames?.contains(e.methodName.text)) return js(e.methodName.text)
         if (e instanceof MethodPointerExpression) return "((..._a)=>(${emitExpr(e.expression)})[${emitExpr(e.methodName)}](..._a))".toString()
         if (e instanceof EmptyExpression) return ''
-        return '/*TODO-expr:' + e.class.simpleName + '*/ undefined'
+        return unsupported(e.class.simpleName, e)
+    }
+
+    /** {@code a ?: b}, with a read once. An await on the right needs the function around it to be async. */
+    private String elvis(Expression a, Expression b) {
+        // nothing to hold back when the other value is a literal
+        if (b instanceof ConstantExpression || (b instanceof MapExpression && !((MapExpression) b).mapEntryExpressions) || (b instanceof ListExpression && !((ListExpression) b).expressions))
+            return 'D$.or(' + emitExpr(a) + ', ' + emitExpr(b) + ')'
+        if (_inAsync > 0 && hasAwait(b)) return "(await (async (_e)=>D\$.truthy(_e)?_e:${emitExpr(b)})(${emitExpr(a)}))".toString()
+        "((_e)=>D\$.truthy(_e)?_e:${emitExpr(b)})(${emitExpr(a)})".toString()
     }
 
     private String emitList(List<Expression> xs) {
@@ -809,15 +1178,34 @@ class GroovyJsEmitter {
 
     // Java classes Groovy code names directly; the runtime carries a small stand-in for each.
     private static final Set JAVA_SHIMS = ['Integer','Long','Short','Byte','Double','Float','Boolean','Character','BigDecimal',
-        'BigInteger','System','Arrays','Collections','Objects','StringBuilder','StringBuffer','StringWriter','Closure'] as Set
+        'BigInteger','System','Arrays','Collections','Objects','StringBuilder','StringBuffer','StringWriter','Closure',
+        'Pattern','Matcher','RoundingMode','Comparator','List','ArrayList','LinkedList','Collection','Iterable','HashSet','LinkedHashSet','TreeSet',
+        'HashMap','LinkedHashMap','TreeMap','CharSequence','GString','Comparable'] as Set
+
+    // The ones in runtime-java.js, which goes into the output only when one is named.
+    private static final Set JAVA_LIB = ['Optional','OptionalInt','OptionalLong','OptionalDouble','Stream','IntStream','LongStream','DoubleStream','Collectors',
+        'PriorityQueue','StringJoiner','AtomicInteger','AtomicLong','LongAdder','AtomicReference','AtomicBoolean','UUID','Random','SecureRandom','Expando','Tuple',
+        'Tuple1','Tuple2','Tuple3','Tuple4','Tuple5','Tuple6','Tuple7','Tuple8','Tuple9','EnumMap','EnumSet','Base64','URLEncoder','URLDecoder','TimeZone',
+        'JsonOutput','JsonSlurper','JsonSlurperClassic','JsonBuilder','Awaitable','SimpleEntry'] as Set
+    private static final Set JAVA_LIB_METHODS = ['stream','parallelStream','encodeBase64','decodeBase64','encodeHex'] as Set
+
+    // Collections that are one of the runtime's own under another name.
+    private static final Map<String, String> COLLECTION_ALIASES = [Vector: 'ArrayList', CopyOnWriteArrayList: 'ArrayList', ConcurrentHashMap: 'LinkedHashMap', Hashtable: 'LinkedHashMap',
+        WeakHashMap: 'LinkedHashMap', IdentityHashMap: 'LinkedHashMap', ConcurrentSkipListMap: 'TreeMap', ConcurrentSkipListSet: 'TreeSet', CopyOnWriteArraySet: 'LinkedHashSet',
+        ArrayDeque: 'LinkedList', ConcurrentLinkedQueue: 'LinkedList', ConcurrentLinkedDeque: 'LinkedList', LinkedBlockingQueue: 'LinkedList', LinkedBlockingDeque: 'LinkedList', ArrayBlockingQueue: 'LinkedList']
 
     /** How a type is named in the emitted JavaScript. */
     private String typeRef(String n) {
         if (_allClassNames != null && _allClassNames.contains(n)) return n
         if (JAVA_SHIMS.contains(n)) return 'D$.J.' + n
+        if (JAVA_LIB.contains(n)) { _java = true; return 'D$.J.' + n }
         if (isExceptionName(n)) return 'D$.exc(' + jsStr(n) + ')'
+        if (_javaImports.contains(n) && !JS_TYPES.contains(n)) _warnings << n + ' has no counterpart in the GroovES runtime'
         n
     }
+
+    /** Java types whose name JavaScript gives a meaning of its own. */
+    private static final Set JS_TYPES = ['Object','String','Number','Boolean','Math','Date','Map','Set','Error','Function'] as Set
 
     private static final Set INT_TYPES = ['int','Integer','long','Long','short','Short','byte','Byte','BigInteger'] as Set
     private static final Set NUM_TYPES = ['double','Double','float','Float','BigDecimal','Number'] as Set
@@ -830,16 +1218,18 @@ class GroovyJsEmitter {
         def t = e.type
         def inner = emitExpr(e.expression)
         if (t == null) return inner
-        if (t.isArray()) return 'D$.asList(' + inner + ')'
+        if (t.isArray()) return (e.coerce ? 'D$.asArr(' : 'D$.asList(') + inner + ')'
         def n = simpleTypeName(t.nameWithoutPackage)
         // `x as Set` is a REAL JS Set -- the same value `new HashSet()` already
         // produced. A deduped Array made the two spellings disagree: `([] as Set)
         // << 'x' << 'x'` had size 2. `'abc' as List` must still explode to
         // chars; dropping the cast made ([1,2,2] as Set) still [1, 2, 2].
-        if (n == 'Set' || n == 'LinkedHashSet' || n == 'HashSet' || n == 'TreeSet' || n == 'SortedSet') return 'new Set(D$.asList(' + inner + '))'
+        if (n == 'Set' || n == 'LinkedHashSet' || n == 'HashSet') return 'D$.asSet(' + inner + ')'
+        if (n == 'TreeSet' || n == 'SortedSet') return 'D$.treeSet(' + inner + ')'
+        if (n == 'TreeMap' || n == 'SortedMap') return 'D$.sortedMap(' + inner + ')'
         if (n == 'List' || n == 'ArrayList' || n == 'Collection' || n == 'LinkedList') return 'D$.asList(' + inner + ')'
         // A cast of a one-character string is its character code; `as int` parses it.
-        if (INT_TYPES.contains(n)) return 'D$.asInt(' + inner + (e.coerce ? '' : ', true') + ')'
+        if (INT_TYPES.contains(n)) return 'D$.asInt(' + inner + (!e.coerce || (e.expression instanceof CastExpression && ((CastExpression) e.expression).type.name in ['char', 'Character']) ? ', true' : '') + ')'
         if (NUM_TYPES.contains(n)) return 'D$.asNum(' + inner + ')'
         if (n == 'String') return 'D$.asStr(' + inner + ')'
         if (n == 'boolean' || n == 'Boolean') return 'D$.truthy(' + inner + ')'
@@ -874,17 +1264,18 @@ class GroovyJsEmitter {
         if (known != null) return known
         // Unknown bare name inside an instance method: grooscript emits gs.fs(name, this,
         // gSobject) -- dynamic this first (a Vue proxy exposes scope data, as in
-        // `if (allowRegistration)`), then owner, then global. Raw identifiers here are a
+        // `if (showDetails)`), then owner, then global. Raw identifiers here are a
         // ReferenceError time bomb. Never for assignment targets (invalid LHS) or class names.
         // Inside a closure the closure's delegate is asked as well, which is what makes
         // `with { }`, `tap { }` and builder blocks resolve their bare names.
         if (!_varTarget && !_inStatic && _curClassName) {
             def dyn = _inClosure > 0 ? '_this$' : 'this'
-            return "D\$.fs(${jsStr(n)}, ${dyn}, ${selfRef()}, ()=>${n}${delegable(n) ? ', ' + closureChain() : ''})".toString()
+            if (_javaImports.contains(n)) return typeRef(n)
+            return "D\$.fs(${jsStr(n)}, ${dyn}, ${selfRef()}, ()=>${js(n)}${delegable(n) ? ', ' + closureChain() : ''})".toString()
         }
         if (!_varTarget && !_curClassName && delegable(n))
-            return "D\$.dg(${closureChain()}, ${jsStr(n)}, ()=>${n})".toString()
-        return n
+            return "D\$.dg(${closureChain()}, ${jsStr(n)}, ()=>${js(n)})".toString()
+        return _varTarget || !_javaImports.contains(n) ? js(n) : typeRef(n)
     }
 
     /** Whether a closure's delegate could own this bare name: not a host global, not a class-like name. */
@@ -898,7 +1289,7 @@ class GroovyJsEmitter {
         // back to the lexical owner on plain calls -- grooscript's exact behavior.
         if (n == 'this') return _inClosure > 0 ? '_this$' : 'this'
         if (n == 'super' || n == 'it') return n
-        if (_curLocals && _curLocals.contains(n)) return n
+        if (_curLocals && _curLocals.contains(n)) return js(n)
         if (_curStaticFields && _curStaticFields.contains(n)) return _curClassName + '.' + n
         // static context (static methods/inits): instance fields are NOT in scope -- Groovy
         // resolves such names to outer/global bindings (e.g. the global `session`)
@@ -909,8 +1300,9 @@ class GroovyJsEmitter {
         if (!_inStatic && _curMethods && _curMethods.contains(n)) return selfRef() + '.' + n
         if (_curStaticMethods && _curStaticMethods.contains(n)) return _curClassName + '.' + n
         if (_allClassNames?.contains(n)) return n
-        if (_scriptNames != null && _scriptNames.contains(n) && !(_clDepth > 0 && _bindingNames.contains(n))) return n
+        if (_scriptNames != null && _scriptNames.contains(n) && !(_clDepth > 0 && _bindingNames.contains(n))) return js(n)
         if (JAVA_SHIMS.contains(n)) return 'D$.J.' + n
+        if (JAVA_LIB.contains(n)) { _java = true; return 'D$.J.' + n }
         if (_staticImports != null && _staticImports.containsKey(n)) return _staticImports.get(n)
         if (isExceptionName(n)) return 'D$.exc(' + jsStr(n) + ')'
         null
@@ -945,10 +1337,11 @@ class GroovyJsEmitter {
     private String emitDeclaration(DeclarationExpression e) {
         def left = e.leftExpression
         if (left instanceof TupleExpression) {
+            if (GROOVY_MAJOR >= 6) { def js = emitDestructuring((TupleExpression) left, e.rightExpression); if (js != null) return js }
             // `_` is a placeholder (Groovy 5): it binds nothing, so it becomes a hole.
             def names = left.expressions.collect { it instanceof VariableExpression ? ((VariableExpression) it).name : emitExpr(it) }
             names.each { if (_curLocals != null && it != '_') _curLocals << it }
-            return 'let [' + names.collect { it == '_' ? '' : it }.join(', ') + '] = D$.iter(' + emitExpr(e.rightExpression) + ')'
+            return 'let [' + names.collect { it == '_' ? '' : js(it) }.join(', ') + '] = D$.iter(' + emitExpr(e.rightExpression) + ')'
         }
         def name = left instanceof VariableExpression ? left.name : emitExpr(left)
         if (_curLocals != null && left instanceof VariableExpression) _curLocals << name
@@ -957,8 +1350,26 @@ class GroovyJsEmitter {
         else _objLocals.remove(name)
         if (_curLocals != null && left instanceof VariableExpression && WHOLE_PRIMITIVES.contains(((VariableExpression) left).originType.name)) _intLocals.put(name, _curLocals)
         else _intLocals.remove(name)
-        if (rhs instanceof EmptyExpression || rhs == null) return 'let ' + name
-        return 'let ' + name + ' = ' + typedValue(left instanceof VariableExpression ? ((VariableExpression) left).originType : null, rhs)
+        if (rhs instanceof EmptyExpression || rhs == null) return 'let ' + js(name)
+        return 'let ' + js(name) + ' = ' + typedValue(left instanceof VariableExpression ? ((VariableExpression) left).originType : null, rhs)
+    }
+
+    /** {@code def (h, *t) = xs} and {@code def (name: n, age: a) = person}; null for the plain positional form. */
+    private String emitDestructuring(TupleExpression left, Expression right) {
+        List<VariableExpression> vars = left.expressions.findAll { it instanceof VariableExpression } as List<VariableExpression>
+        int rest = vars.findIndexOf { metaOf(it, 'REST_BINDING') != null }
+        List<Object> keys = vars.collect { metaOf(it, 'MAP_KEY') }
+        if (rest < 0 && !keys.any()) return null
+        def rhs = emitExpr(right)
+        vars.each { if (_curLocals != null && it.name != '_') _curLocals << it.name }
+        def names = 'let [' + vars.collect { it.name == '_' ? '' : js(it.name) }.join(', ') + '] = '
+        if (rest >= 0) return names + 'D$.rest(' + rhs + ', ' + rest + ', ' + vars.size() + ')'
+        def reads = []
+        vars.eachWithIndex { VariableExpression v, int i ->
+            def read = 'D$.gp(_o, ' + jsStr(keys[i].toString()) + ')'
+            reads << (INT_TYPES.contains(v.originType.name) ? 'D$.asInt(' + read + ', true)' : v.originType.name == 'boolean' ? 'D$.truthy(' + read + ')' : read)
+        }
+        names + '((_o) => [' + reads.join(', ') + '])(' + rhs + ')'
     }
 
     /**
@@ -977,8 +1388,17 @@ class GroovyJsEmitter {
             if (rhs instanceof ConstantExpression && ((ConstantExpression) rhs).value instanceof Boolean) return js
             return 'D$.truthy(' + js + ')'
         }
+        // A list or map literal stored in a typed variable is built as that type.
+        if (rhs instanceof ListExpression) {
+            def sn = simpleTypeName(type.nameWithoutPackage)
+            if (_allClassNames?.contains(sn)) return isPlainClass(sn) ? 'D$.asType(' + js + ', ' + sn + ')' : js
+            if (sn == 'Set' || sn == 'HashSet' || sn == 'LinkedHashSet') return 'D$.asSet(' + js + ')'
+            if (sn == 'SortedSet' || sn == 'TreeSet') return 'D$.treeSet(' + js + ')'
+        }
         js
     }
+
+    private boolean isPlainClass(String n) { _allClassNames?.contains(n) && !(_traitNames?.contains(n)) && !(_ifaceNames?.contains(n)) }
 
     // Operators that are one runtime helper applied to both sides.
     private static final Map<String, String> BINARY_HELPERS = ['<<': 'leftShift', '+': 'plus', '-': 'minus', '*': 'multiply',
@@ -987,12 +1407,17 @@ class GroovyJsEmitter {
         // `typeof a === 'number'`, so plain arithmetic is unaffected.
         '/': 'div', '%': 'mod', '>>': 'rightShift']
 
+    private static final Map<String, String> OP_METHODS = ['+': 'plus', '-': 'minus', '*': 'multiply', '/': 'div', '%': 'remainder', '**': 'power',
+        '<<': 'leftShift', '>>': 'rightShift', '>>>': 'rightShiftUnsigned', '&': 'and', '|': 'or', '^': 'xor', '<=>': 'compareTo']
+
     private String emitBinary(BinaryExpression e) {
         Expression l = e.leftExpression
         Expression r = e.rightExpression
         if (isIndex(e)) return emitSubscript(e, l, r)
         String op = e.operation.text
         if ((WHOLE_OPS.contains(op) || WHOLE_COMPARE.contains(op)) && isWhole(l) && isWhole(r)) return '(' + emitExpr(l) + ' ' + op + ' ' + emitExpr(r) + ')'
+        if (!_opNames.isEmpty() && OP_METHODS.containsKey(op) && _opNames.containsKey(OP_METHODS.get(op)))
+            return 'D$.mc(' + emitExpr(l) + ', ' + jsStr(_opNames.get(OP_METHODS.get(op))) + ', [' + emitExpr(r) + '])'
         String helper = BINARY_HELPERS.get(op)
         if (helper != null) { String lj = emitExpr(l); return 'D$.' + helper + '(' + lj + ', ' + emitExpr(r) + ')' }
         if (op == '=') return emitAssign(l, r)
@@ -1020,7 +1445,7 @@ class GroovyJsEmitter {
             return '[' + ((TupleExpression) l).expressions.collect { it instanceof VariableExpression ? emitVarTarget(it) : emitExpr(it) }.join(', ') +
                    '] = D$.iter(' + emitExpr(r) + ')'
         }
-        // property WRITES on dynamic objects (Session, o broker) route via setProperty
+        // property WRITES on dynamic objects (proxies, session objects) route via setProperty
         if (l instanceof PropertyExpression && !l.safe && !l.spreadSafe &&
             l.property instanceof ConstantExpression && l.propertyAsString != null &&
             !(l.propertyAsString in ['metaClass','class']) && !isDirectReceiver(l.objectExpression)) {
@@ -1058,6 +1483,12 @@ class GroovyJsEmitter {
         return emitExpr(l) + ' = ' + emitExpr(r)
     }
 
+    /** One operator helper applied for a compound assignment, through plusAssign() and friends where the bundle has them. */
+    private String applyOp(String op, String helper, String a, String b) {
+        def m = _assignOps.isEmpty() ? null : ASSIGN_METHODS.get(op)
+        m != null && _assignOps.contains(m) ? 'D$.opa(' + jsStr(m) + ', D$.' + helper + ', ' + a + ', ' + b + ')' : 'D$.' + helper + '(' + a + ', ' + b + ')'
+    }
+
     private String emitCompoundAssign(String op, Expression l, Expression r) {
         // Every compound assignment is its operator's helper applied to the old value, so
         // `list <<= x`, `set |= other` and an overloaded `+=` mean what the plain operator means.
@@ -1067,7 +1498,7 @@ class GroovyJsEmitter {
         if (isDynPropLvalue(l)) {
             def p = jsStr(((PropertyExpression) l).propertyAsString)
             if (helper) {
-                return "((_o)=>D\$.pset(_o, ${p}, D\$.${helper}(D\$.gp(_o, ${p}), (${emitExpr(r)}))))(${emitExpr(((PropertyExpression) l).objectExpression)})".toString()
+                return "((_o)=>D\$.pset(_o, ${p}, ${applyOp(op, helper, 'D$.gp(_o, ' + p + ')', '(' + emitExpr(r) + ')')}))(${emitExpr(((PropertyExpression) l).objectExpression)})".toString()
             }
             return "((_o)=>D\$.pset(_o, ${p}, D\$.gp(_o, ${p}) ${op.substring(0, op.length() - 1)} (${emitExpr(r)})))(${emitExpr(((PropertyExpression) l).objectExpression)})".toString()
         }
@@ -1079,9 +1510,9 @@ class GroovyJsEmitter {
             def _recv = emitExpr(l.leftExpression)
             def _key = emitExpr(l.rightExpression)
             if (helper) {
-                return "((_o,_k)=>_o[_k] = D\$.${helper}(D\$.getAt(_o, _k), (${emitExpr(r)})))(${_recv}, ${_key})".toString()
+                return "((_o,_k)=>D\$.putAt(_o, _k, ${applyOp(op, helper, 'D$.getAt(_o, _k)', '(' + emitExpr(r) + ')')}))(${_recv}, ${_key})".toString()
             }
-            return "((_o,_k)=>_o[_k] = D\$.getAt(_o, _k) ${op.substring(0, op.length() - 1)} (${emitExpr(r)}))(${_recv}, ${_key})".toString()
+            return "((_o,_k)=>D\$.putAt(_o, _k, D\$.getAt(_o, _k) ${op.substring(0, op.length() - 1)} (${emitExpr(r)})))(${_recv}, ${_key})".toString()
         }
         // `a?.b += v` -- same safe-navigation lvalue trap as plain `=` above.
         if (l instanceof PropertyExpression && l.safe && !l.spreadSafe &&
@@ -1096,9 +1527,10 @@ class GroovyJsEmitter {
         }
         if (helper && l instanceof VariableExpression) {
             def t = emitVarTarget(l)
-            return "${t} = D\$.${helper}(${t}, ${emitExpr(r)})".toString()
+            return t + ' = ' + applyOp(op, helper, t, emitExpr(r))
         }
         if (l instanceof VariableExpression) return emitVarTarget(l) + ' ' + op + ' ' + emitExpr(r)
+        if (helper) { def t = emitExpr(l); return t + ' = ' + applyOp(op, helper, t, emitExpr(r)) }   // this.x += y
         return emitExpr(l) + ' ' + op + ' ' + emitExpr(r)
     }
 
@@ -1131,8 +1563,8 @@ class GroovyJsEmitter {
         if (op == '!in') return "!D\$.isIn(${emitExpr(l)}, ${emitExpr(r)})".toString()
         if (op == 'instanceof') return emitInstanceOf(l, r, false)
         if (op == '!instanceof') return emitInstanceOf(l, r, true)
-        if (op == '?:') return "((_e)=>D\$.truthy(_e)?_e:${emitExpr(r)})(${emitExpr(l)})".toString()
-        if (op == '==~') { String rj = emitExpr(r); return "new RegExp('^'+(${rj} instanceof RegExp ? ${rj}.source : ${rj})+'\$').test(${emitExpr(l)})".toString() }
+        if (op == '?:') return elvis(l, r)
+        if (op == '==~') return "D\$.matches(${emitExpr(l)}, ${emitExpr(r)})".toString()
         return '(' + emitExpr(l) + ' ' + op + ' ' + emitExpr(r) + ')'
     }
 
@@ -1144,8 +1576,8 @@ class GroovyJsEmitter {
         if (r instanceof DeclarationExpression) {
             def v = (VariableExpression) ((DeclarationExpression) r).leftExpression
             if (_curLocals != null) _curLocals << v.name
-            if (!_pendingVars.contains(v.name)) _pendingVars << v.name
-            return (negate ? '!' : '') + instanceOfJs('(' + v.name + ' = ' + lj + ')', simpleTypeName(v.originType.nameWithoutPackage))
+            if (!_pendingVars.contains(js(v.name))) _pendingVars << js(v.name)
+            return (negate ? '!' : '') + instanceOfJs('(' + js(v.name) + ' = ' + lj + ')', simpleTypeName(v.originType.nameWithoutPackage))
         }
         def name = (r instanceof ClassExpression) ? simpleTypeName(r.type.nameWithoutPackage) :
                    (r instanceof VariableExpression ? ((VariableExpression) r).name : emitExpr(r))
@@ -1168,12 +1600,18 @@ class GroovyJsEmitter {
         def obj = emitExpr(objE)
         def propE = e.property
         def prop = e.propertyAsString
+        if (prop != null && Character.isUpperCase(prop.charAt(0)) && !e.safe && !e.spreadSafe) {
+            // java.math.RoundingMode, and Outer.Inner for a class nested in Outer
+            if (isPackagePath(objE)) return typeRef(prop)
+            if (objE instanceof VariableExpression && _allClassNames?.contains(prop) && _classNodesByName?.get(prop)?.outerClass != null &&
+                simpleClassName(((ClassNode) _classNodesByName.get(prop)).outerClass) == ((VariableExpression) objE).name) return prop
+        }
 
         // spread-dot: list*.name -> map over elements
         // null elements yield null rather than throwing: [null,[a:1]]*.a is [null, 1]
         if (e.spreadSafe) return prop != null ?
-            "((${obj}) || []).map((_x) => D\$.sp(_x, ${jsStr(prop)}))".toString() :
-            "((${obj}) || []).map((_x) => D\$.sp(_x, ${emitExpr(propE)}))".toString()
+            "D\$.each\$(${obj}).map((_x) => D\$.sp(_x, ${jsStr(prop)}))".toString() :
+            "D\$.each\$(${obj}).map((_x) => D\$.sp(_x, ${emitExpr(propE)}))".toString()
 
         // dynamic property: this."${name}" -> obj[nameExpr]
         if (prop == null || !(propE instanceof ConstantExpression)) {
@@ -1182,16 +1620,17 @@ class GroovyJsEmitter {
         }
         // obj.@field reads the field itself, past any getter.
         if (e instanceof AttributeExpression) return e.safe ? "((_o)=>_o == null ? null : _o.${prop})(${obj})".toString() : obj + '.' + prop
-        if (prop == 'metaClass') return "D\$.metaClass(${obj})".toString()
-        if (prop == 'class') return "D\$.cls(${obj})".toString()
+        if (prop == 'metaClass') { _meta = true; return "D\$.metaClass(${obj})".toString() }
+        if (prop == 'class') return isTypeExpr(objE) ? "D\$.clsOf(${obj})".toString() : "D\$.cls(${obj})".toString()
         // Safe-nav (obj?.prop) via D$.sp -- iOS 13.0 WKWebView has no optional chaining.
         if (e.safe) return 'D$.sp(' + obj + ', ' + jsStr(prop) + ')'
         // this/super/class-name receivers: direct (Groovy field semantics inside the class,
         // statics, and no getProperty recursion). Everything else: D$.gp dynamic dispatch,
-        // because objects like the o broker and Session intercept reads via getProperty.
+        // because objects like proxies intercept reads via getProperty.
         if (isDirectReceiver(e.objectExpression)) {
             // Foo.simpleName / Foo.name: a JS class carries its own name.
             if ((prop == 'simpleName' || prop == 'name') && objE instanceof VariableExpression && _allClassNames?.contains(((VariableExpression) objE).name)) return obj + '.name'
+            if (CLASS_PROPERTIES.contains(prop) && isTypeExpr(objE) && !(_curStaticFields?.contains(prop))) return 'D$.gp(D$.clsOf(' + obj + '), ' + jsStr(prop) + ')'
             // this.x where x has no field but does have a getter is the getter.
             if (objE instanceof VariableExpression && ((VariableExpression) objE).name == 'this' && _curFields != null && !_curFields.contains(prop) && _curMethods != null) {
                 def cap = prop.capitalize()
@@ -1203,10 +1642,26 @@ class GroovyJsEmitter {
         return "D\$.gp(${obj}, ${jsStr(prop)})".toString()
     }
 
+    // What a class answers about itself, which JavaScript's class object does not.
+    private static final Set CLASS_PROPERTIES = ['superclass','enumConstants','canonicalName','typeName'] as Set
+    private static final Set ENUM_WALKS = ['each','eachWithIndex','collect','collectEntries','find','findAll','any','every','inject','groupBy','max','min','sum','count','toList','iterator'] as Set
+    private static final Set CLASS_METHODS = ['getSimpleName','getName','getSuperclass','isInstance','isAssignableFrom','newInstance','getEnumConstants','getCanonicalName','getTypeName','isEnum'] as Set
+
+    /** The name of a type, used as a value. */
+    private boolean isTypeExpr(Expression e) { e instanceof ClassExpression || (e instanceof VariableExpression && (isTypeName(((VariableExpression) e).name) ||
+        ((JAVA_SHIMS.contains(((VariableExpression) e).name) || JAVA_LIB.contains(((VariableExpression) e).name)) && !(_curLocals?.contains(((VariableExpression) e).name))))) }
+
+    /** {@code java.util.regex}: package names from a root no local variable has taken. */
+    private boolean isPackagePath(Expression e) {
+        while (e instanceof PropertyExpression && ((PropertyExpression) e).propertyAsString != null && Character.isLowerCase(((PropertyExpression) e).propertyAsString.charAt(0))) e = ((PropertyExpression) e).objectExpression
+        e instanceof VariableExpression && ((VariableExpression) e).name in ['java', 'javax', 'groovy'] && !(_curLocals?.contains(((VariableExpression) e).name))
+    }
+
     /** Receivers that keep plain JS member access: this/super, and class names (statics). */
     private boolean isDirectReceiver(Expression objE) {
         if (objE instanceof VariableExpression) {
             def n = objE.name
+            if (n == 'this' && _inCategory) return false
             if (n == 'this' || n == 'super') return true
             if (_allClassNames?.contains(n) && !(_curLocals?.contains(n))) return true
         }
@@ -1236,7 +1691,7 @@ class GroovyJsEmitter {
             isIndex(inner)) {
             def d = (opTxt == '++') ? '+ 1' : '- 1'
             def ret = prefix ? '_v ' + d : '_v'
-            return "((_o,_k)=>{var _v = D\$.getAt(_o, _k); _o[_k] = _v ${d}; return ${ret};})(${emitExpr(inner.leftExpression)}, ${emitExpr(inner.rightExpression)})".toString()
+            return "((_o,_k)=>{var _v = D\$.getAt(_o, _k); D\$.putAt(_o, _k, _v ${d}); return ${ret};})(${emitExpr(inner.leftExpression)}, ${emitExpr(inner.rightExpression)})".toString()
         }
         def tgt = (inner instanceof VariableExpression) ? emitVarTarget(inner) : emitExpr(inner)
         // A local holding an object or a string steps through next() / previous().
@@ -1259,7 +1714,7 @@ class GroovyJsEmitter {
             paramNames = params.collect { Parameter p -> p.name == '_' ? (holes++ == 0 ? '_' : '_$' + holes) : p.name }
             def parts = []
             params.eachWithIndex { Parameter p, int i ->
-                def nm = paramNames[i]
+                def nm = js(paramNames[i])
                 if (i == params.length - 1 && p.type?.isArray()) parts << '...' + nm
                 else parts << (p.initialExpression != null ? "${nm} = ${emitExpr(p.initialExpression)}".toString() : nm)
             }
@@ -1276,25 +1731,30 @@ class GroovyJsEmitter {
         def savedAsync = _inAsync
         def code = ((ClosureExpression) e).code
         _inAsync = hasAwait(code) ? 1 : 0
-        def fk = _inAsync ? 'async function' : 'function'
+        boolean generator = params != null && params.length > 0 && params[0].name == '$__asyncGen__'
+        def fk = (_inAsync ? 'async function' : 'function') + (generator ? '*' : '')
+        // Default values do not count in a JavaScript function's length, and Groovy asks for the most a closure takes.
+        boolean arity = params != null && params.any { it.initialExpression != null }
         try {
             List<Statement> stmts = (code instanceof BlockStatement) ? ((BlockStatement) code).statements : [code]
-            def pro = "const _this\$ = (this === undefined || this === globalThis) ? _self : this;"
             if (stmts.size() == 1 && stmts[0] instanceof ExpressionStatement && !(((ExpressionStatement) stmts[0]).expression instanceof DeclarationExpression)) {
                 def bodyJs = emitExpr(((ExpressionStatement) stmts[0]).expression)
-                return fk + closureName() + ps + ' { ' + pro + ' return ' + bodyJs + '; }'
+                return closed(fk + closureName() + ps + ' { ' + (bodyJs.contains('_this$') ? THIS_LINE : '') + varargsOf(params) + ' return ' + bodyJs + '; }', arity, params)
             }
             def saved = swapBuffer()
             _indentN++
-            line(pro)
+            line(THIS_LINE)
+            int proEnd = _sb.length()
+            if (varargsOf(params)) line(varargsOf(params).trim())
             int n = stmts.size()
             for (int i = 0; i < n; i++) {
                 trackLocals(stmts[i])
                 emitStmt(stmts[i], i == n - 1)   // the last statement's value is the closure's
             }
             _indentN--
+            dropUnused('_this$', 0, proEnd)
             def body = restoreBuffer(saved)
-            return fk + closureName() + ps + ' {\n' + body + indentStr() + '}'
+            return closed(fk + closureName() + ps + ' {\n' + body + indentStr() + '}', arity, params)
         } finally {
             _clUsed.remove(_clUsed.size() - 1)
             _clDepth--
@@ -1304,11 +1764,30 @@ class GroovyJsEmitter {
         }
     }
 
+    /** The dynamic `this` of a closure or method: what the caller bound, or the lexical owner on a plain call. */
+    private static final String THIS_LINE = 'const _this$ = (this === undefined || this === globalThis) ? _self : this;'
+
+    /** Takes out the declaration written between two positions when nothing after it uses the name. */
+    private void dropUnused(String name, int start, int end) {
+        if (_sb.indexOf(name, end) < 0) _sb.delete(start, end)
+    }
+
+    private static String closed(String fn, boolean arity, Parameter[] params) { arity ? 'D$.arity(' + fn + ', ' + params.length + ')' : fn }
+
+    private static String varargsOf(Parameter[] ps) {
+        if (ps == null || ps.length == 0 || !ps[ps.length - 1].type?.isArray()) return ''
+        def p = ps[ps.length - 1]
+        ' ' + js(p.name) + ' = D$.' + (p.type.componentType.nameWithoutPackage == 'Object' ? 'va1' : 'va') + '(' + js(p.name) + ');'
+    }
+
     /** {@code  _cN} when something in the closure being closed referred to it by name. */
     private String closureName() { _clUsed[_clDepth - 1] ? ' _c' + _clDepth : '' }
 
     private String emitMap(MapExpression e) {
         if (e.mapEntryExpressions.isEmpty()) return '{}'
+        // A key that is not a string in the source keeps its type: [1: 'a'], [(x): y].
+        if (e.mapEntryExpressions.any { !isStringKey(it.keyExpression) } && !e.mapEntryExpressions.any { it.keyExpression instanceof SpreadMapExpression })
+            return 'D$.kmap(' + e.mapEntryExpressions.collect { emitExpr(it.keyExpression) + ', ' + emitExpr(it.valueExpression) }.join(', ') + ')'
         def entries = e.mapEntryExpressions.collect { ent ->
             def k = ent.keyExpression
             if (k instanceof SpreadMapExpression) return '...' + emitExpr(ent.valueExpression)   // [*: other, a: 1]
@@ -1320,14 +1799,29 @@ class GroovyJsEmitter {
         return '{' + entries.join(', ') + '}'
     }
 
+    private static boolean isStringKey(Expression k) {
+        k instanceof GStringExpression || k instanceof SpreadMapExpression || (k instanceof ConstantExpression && ((ConstantExpression) k).value instanceof String)
+    }
+
+    /** The class writes a constructor taking a map first, which is then what named arguments go to. */
+    private static boolean takesMap(ClassNode cn) {
+        cn.declaredConstructors.any { !it.synthetic && it.parameters.length > 0 && it.parameters[0].type.nameWithoutPackage in ['Map', 'HashMap', 'LinkedHashMap'] &&
+            it.parameters.drop(1).every { Parameter p -> p.initialExpression != null } }
+    }
+
     private String emitCtorCall(ConstructorCallExpression e) {
         if (e.usingAnonymousInnerClass) return emitAnonymousClass(e)
         def t = simpleTypeName(e.type.nameWithoutPackage)
         boolean own = _allClassNames?.contains(t)
         if (!own) {
-            if (t == 'ArrayList' || t == 'LinkedList') return e.arguments instanceof TupleExpression && ((TupleExpression) e.arguments).expressions ? 'D$.asList(' + emitArgs(e.arguments) + ')' : '[]'
-            if (t == 'HashMap' || t == 'LinkedHashMap' || t == 'TreeMap') return e.arguments instanceof TupleExpression && ((TupleExpression) e.arguments).expressions ? 'Object.assign({}, ' + emitArgs(e.arguments) + ')' : '{}'
-            if (t == 'HashSet' || t == 'TreeSet' || t == 'LinkedHashSet') return 'new Set(' + emitArgs(e.arguments) + ')'
+            if (COLLECTION_ALIASES.containsKey(t)) t = COLLECTION_ALIASES.get(t)
+            boolean any = e.arguments instanceof TupleExpression && ((TupleExpression) e.arguments).expressions
+            if (t == 'ArrayList') return any ? 'D$.newList(' + emitArgs(e.arguments) + ')' : '[]'
+            if (t == 'LinkedList' || t == 'Stack') return 'D$.deque(' + (any ? 'D$.newList(' + emitArgs(e.arguments) + ')' : '[]') + ', ' + (t == 'Stack' ? '2' : '1') + ')'
+            if (t == 'HashMap' || t == 'LinkedHashMap') return any ? 'D$.newMap(' + emitArgs(e.arguments) + ')' : '{}'
+            if (t == 'TreeMap') return 'D$.sortedMap(' + emitArgs(e.arguments) + ')'
+            if (t == 'HashSet' || t == 'LinkedHashSet') return any ? 'D$.asSet(' + emitArgs(e.arguments) + ')' : 'new Set()'
+            if (t == 'TreeSet') return 'D$.treeSet(' + emitArgs(e.arguments) + ')'
             if (t == 'Date') return 'new Date(' + emitArgs(e.arguments) + ')'
             if (t == 'Object') return '{}'
             // Java's Error keeps its JavaScript namesake; every other throwable is built by the
@@ -1335,8 +1829,9 @@ class GroovyJsEmitter {
             if (isExceptionName(t)) return 'new (D$.exc(' + jsStr(t) + '))(' + emitArgs(e.arguments) + ')'
             if (INT_TYPES.contains(t)) return 'D$.asInt(' + emitArgs(e.arguments) + ')'
             if (NUM_TYPES.contains(t)) return 'D$.asNum(' + emitArgs(e.arguments) + ')'
-            if (t == 'String') return 'D$.asStr(' + (emitArgs(e.arguments) ?: '""') + ')'
-            if (JAVA_SHIMS.contains(t)) return 'new D$.J.' + t + '(' + emitArgs(e.arguments) + ')'
+            if (t == 'String') return 'D$.newStr(' + emitArgs(e.arguments) + ')'
+            if (JAVA_SHIMS.contains(t) || JAVA_LIB.contains(t)) return 'new ' + typeRef(t) + '(' + emitArgs(e.arguments) + ')'
+            typeRef(t)     // says so when the runtime has no such class
         }
         // named-args ctor: new Foo(a: 1) -> assign props after construct. A record has no
         // setters, so its named arguments are put in component order instead.
@@ -1345,12 +1840,14 @@ class GroovyJsEmitter {
             args.expressions[0] instanceof NamedArgumentListExpression && own) {
             def named = (NamedArgumentListExpression) args.expressions[0]
             def cn = (ClassNode) _classNodesByName?.get(t)
-            if (cn != null && isRecord(cn)) {
+            List<String> comps = cn == null || cn.declaredConstructors.any { !it.synthetic } ? null : isRecord(cn) ? recordComponents(cn) : isImmutable(cn) ? tupleMembers(cn) : null
+            if (cn != null && comps == null && takesMap(cn)) return newObject(t, emitExpr(named))
+            if (comps != null) {
                 def byName = [:]
                 named.mapEntryExpressions.each { byName[it.keyExpression.text] = it.valueExpression }
-                return newObject(t, recordComponents(cn).collect { byName.containsKey(it) ? emitExpr((Expression) byName[it]) : 'null' }.join(', '))
+                return newObject(t, comps.collect { byName.containsKey(it) ? emitExpr((Expression) byName[it]) : 'undefined' }.join(', '))
             }
-            return "Object.assign(${newObject(t, '')}, ${emitExpr(named)})".toString()
+            return "D\$.init(${newObject(t, '')}, ${emitExpr(named)})".toString()
         }
         return own ? newObject(t, emitArgs(e.arguments)) : 'new ' + t + '(' + emitArgs(e.arguments) + ')'
     }
@@ -1419,7 +1916,7 @@ class GroovyJsEmitter {
         // quietly returned 2 instead of [1, 2].
         if (e.spreadSafe && methodE instanceof ConstantExpression) {
             String sa = emitList(e.arguments instanceof TupleExpression ? ((TupleExpression) e.arguments).expressions : new ArrayList<Expression>())
-            return "((${emitExpr(objE)}) || []).map((_x) => _x == null ? null : D\$.mc(_x, ${jsStr(((ConstantExpression) methodE).value.toString())}, [${sa}]))".toString()
+            return "D\$.each\$(${emitExpr(objE)}).map((_x) => _x == null ? null : D\$.mc(_x, ${jsStr(((ConstantExpression) methodE).value.toString())}, [${sa}]))".toString()
         }
         boolean isThisImplicit = e.implicitThis || (objE instanceof VariableExpression && ((VariableExpression) objE).name == 'this')
         List<Expression> args = e.arguments instanceof TupleExpression ? ((TupleExpression) e.arguments).expressions : new ArrayList<Expression>()
@@ -1478,10 +1975,12 @@ class GroovyJsEmitter {
      */
     private String emitImplicitCall(String method, List<Expression> args) {
         if (method == 'getClass') return 'D$.cls(this)'
+        if (method == 'use' && args.size() >= 2 && args.last() instanceof ClosureExpression && !knownCallable('use')) return emitUse(args)
         // locals/params shadow methods (Groovy scoping): a method `callback(callback)`
         // calling `callback()` must invoke the PARAM, not recurse into itself
         if (_curLocals && _curLocals.contains(method)) {
-            return method + '(' + emitList(args) + ')'
+            if (_objLocals.contains(method)) return 'D$.callIt(' + js(method) + ', [' + emitList(args) + '])'
+            return js(method) + '(' + emitList(args) + ')'
         }
         if (_curStaticMethods && _curStaticMethods.contains(method)) {
             return _curClassName + '.' + method + '(' + emitList(args) + ')'
@@ -1498,8 +1997,10 @@ class GroovyJsEmitter {
         if (!_inStatic && _curFields && _curFields.contains(method)) {
             return selfRef() + '.' + method + '(' + emitList(args) + ')'
         }
-        if (_scriptNames != null && _scriptNames.contains(method)) return method + '(' + emitList(args) + ')'
+        if (_scriptNames != null && _scriptNames.contains(method)) return js(method) + '(' + emitList(args) + ')'
         if (_staticImports != null && _staticImports.containsKey(method)) return _staticImports.get(method) + '(' + emitList(args) + ')'
+        // @Newify: T(args) is new T(args). A class is not callable any other way.
+        if (_allClassNames?.contains(method)) return newObject(method, emitList(args))
         emitUnknownCall(method, args)
     }
 
@@ -1510,7 +2011,7 @@ class GroovyJsEmitter {
         // An unknown call inside a closure may belong to its delegate (builders, with { }).
         if (_clDepth > 0 && !_inStatic && !JS_GLOBALS.contains(method)) {
             def dynRecv = _curClassName ? (_inClosure > 0 ? '_this$' : 'this') : 'null'
-            return "D\$.dgc(${closureChain()}, ${jsStr(method)}, [${emitList(args)}], typeof ${method} === 'function' ? ${method} : null, ${dynRecv})".toString()
+            return "D\$.dgc(${closureChain()}, ${jsStr(method)}, [${emitList(args)}], typeof ${js(method)} === 'function' ? ${js(method)} : null, ${dynRecv})".toString()
         }
         // Unknown implicit-this call INSIDE a class: prefer a real script-level function,
         // otherwise dispatch through the object so methodMissing sees it -- Groovy's rule,
@@ -1520,7 +2021,7 @@ class GroovyJsEmitter {
         if (_curClassName && !_inStatic) {
             def aa = emitList(args)
             def dyn = _inClosure > 0 ? '_this$' : 'this'
-            return "(typeof ${method} === 'function' ? ${method}(${aa}) : D\$.mc(${dyn}, ${jsStr(method)}, [${aa}]))".toString()
+            return "(typeof ${js(method)} === 'function' ? ${js(method)}(${aa}) : D\$.mc(${dyn}, ${jsStr(method)}, [${aa}]))".toString()
         }
         // `import static T.*`: a name nothing here defines may be one of T's.
         if (_staticStars && !JS_GLOBALS.contains(method))
@@ -1531,6 +2032,18 @@ class GroovyJsEmitter {
     /** A call on an explicit receiver. */
     private String emitReceiverCall(MethodCallExpression e, String method, Expression objE, List<Expression> args) {
         String obj = emitExpr(objE)
+        if (JAVA_LIB_METHODS.contains(method)) _java = true
+        if (method == 'getMetaClass') _meta = true
+        if (isTypeExpr(objE)) {
+            def tn = objE instanceof ClassExpression ? simpleTypeName(objE.type.nameWithoutPackage) : ((VariableExpression) objE).name
+            // T.new(args), the other spelling @Newify allows
+            if (method == 'new') return emitCtorCall(new ConstructorCallExpression(org.codehaus.groovy.ast.ClassHelper.make(tn), e.arguments))
+            // an enum class walks its constants: E.find { }, E.collect { }
+            if (_classNodesByName?.get(tn)?.isEnum() && ENUM_WALKS.contains(method) && !_classNodesByName.get(tn).methods.any { it.name == method })
+                return 'D$.mc(' + obj + '.values(), ' + jsStr(method) + ', [' + emitList(args) + '])'
+            if (CLASS_METHODS.contains(method) && !(_classNodesByName?.get(tn)?.methods?.any { it.name == method && it.static }))
+                return 'D$.mc(D$.clsOf(' + obj + '), ' + jsStr(method) + ', [' + emitList(args) + '])'
+        }
 
         // `x.await()` -> ES2017 `await` when the enclosing function was emitted async.
         // Outside one (script top level) the Promise is returned un-awaited rather than
@@ -1544,7 +2057,7 @@ class GroovyJsEmitter {
         // calls get an IIFE null guard BEFORE the helper (helpers' null-leniency is for
         // non-safe grooscript-parity only).
         if (GDK_ROUTED.contains(method) && !(objE instanceof ClassExpression) &&
-            !(objE instanceof VariableExpression && JAVA_SHIMS.contains(((VariableExpression) objE).name) && !(_curLocals?.contains(((VariableExpression) objE).name)))) {
+            !(objE instanceof VariableExpression && (JAVA_SHIMS.contains(((VariableExpression) objE).name) || JAVA_LIB.contains(((VariableExpression) objE).name) || isTypeExpr(objE)) && !(_curLocals?.contains(((VariableExpression) objE).name)))) {
             if (method == 'getClass') return gdkCall(e.safe, obj, 'D$.cls(@R@)')
             if (method == 'toString') return gdkCall(e.safe, obj, 'D$.str(@R@)')
             // Groovy String.length() -> D$.size (JS .length is a property)
@@ -1603,11 +2116,12 @@ class GroovyJsEmitter {
         def params = paramList(m.parameters)
         def savedAsync = _inAsync
         _inAsync = hasAwait(m.code) ? 1 : 0
-        line("${_inAsync ? 'async ' : ''}function ${jsName ?: m.name}(${params}) {".toString())
+        line("${_inAsync ? 'async ' : ''}function ${jsName ?: js(m.name)}(${params}) {".toString())
         _indentN++
         def savedLocals = _curLocals
         _curLocals = new HashSet(m.parameters*.name)
-        emitBody(m.code, !isVoidReturn(m))
+        emitPrologue(m, null)
+        if (annOf(m, 'TailRecursive')) emitTailBody(m, !isVoidReturn(m)) else emitBody(m.code, !isVoidReturn(m))
         _curLocals = savedLocals
         _indentN--
         line('}')
@@ -1620,10 +2134,16 @@ class GroovyJsEmitter {
      */
     private void emitScriptMethods(List<MethodNode> ms) {
         ms.groupBy { it.name }.each { String name, List<MethodNode> g ->
+            if (g.size() == 1 && annOf(g[0], 'Memoized')) {
+                _meta = true
+                emitScriptMethod(g[0], name + '$m')
+                line("function ${js(name)}(...a) { return (${js(name)}.\$memo || (${js(name)}.\$memo = D\$.memo(${name}\$m))).apply(this, a); }".toString())
+                return
+            }
             if (g.size() == 1) { emitScriptMethod(g[0]); return }
             def sigs = []
             g.eachWithIndex { MethodNode m, int i -> emitScriptMethod(m, name + '$' + i); sigs << sigJs(m.parameters, name + '$' + i) }
-            line("function ${name}(...a) { return (${name}.\$ov || (${name}.\$ov = D\$.ovl([${sigs.join(', ')}]))).apply(this, a); }".toString())
+            line("function ${js(name)}(...a) { return (${js(name)}.\$ov || (${js(name)}.\$ov = D\$.ovl([${sigs.join(', ')}]))).apply(this, a); }".toString())
         }
     }
 
@@ -1677,12 +2197,19 @@ class GroovyJsEmitter {
      * called as `f(1,2,3)` gives b == [2,3] -- so it emits as a JS rest param.
      * Without this the extra arguments were simply dropped and b was undefined.
      */
+    // Names Groovy allows for a variable, a parameter or a script method and JavaScript does not.
+    private static final Set JS_WORDS = ['delete','function','let','typeof','export','await','with','debugger','arguments','eval','yield','implements',
+        'interface','package','static','in','of','void','extends','const','var','class','enum','super','import'] as Set
+
+    /** A local name as the output spells it: {@code delete} is {@code delete$}. Properties and methods keep their name. */
+    private static String js(String n) { JS_WORDS.contains(n) ? n + '$' : n }
+
     private String paramList(Parameter[] ps) {
         if (ps == null || ps.length == 0) return ''
         def out = []
         ps.eachWithIndex { p, i ->
-            if (i == ps.length - 1 && p.type?.isArray()) out << ('...' + p.name)
-            else out << (p.initialExpression != null ? "${p.name} = ${emitExpr(p.initialExpression)}".toString() : p.name)
+            if (i == ps.length - 1 && p.type?.isArray()) out << ('...' + js(p.name))
+            else out << (p.initialExpression != null ? "${js(p.name)} = ${emitExpr(p.initialExpression)}".toString() : js(p.name))
         }
         out.join(', ')
     }
@@ -1832,13 +2359,19 @@ class GroovyJsEmitter {
         // own copy), and they initialise before the class's own.
         (traits.collectMany { staticInits(it) } + staticInits(cn)).each { mi ->
             resetLocals()
+            if (mi.lazy) { emitLazy(name, mi); return }
             line("${name}.${mi.name} = ${mi.expr != null ? emitExpr((Expression) mi.expr) : zeroOf((ClassNode) mi.type)};".toString())
         }
+        def logName = logField(cn)
+        if (logName) { _meta = true; line(name + '.' + logName + ' = D$.log(' + jsStr(cn.name) + ');') }
         // static { } blocks, in source order, after the initialisers they may read.
         if (!cn.isEnum()) staticBlocks(cn).each { resetLocals(); emitStmt(it) }
         _inStatic = false
         staticOverloads.each { String nm, List<String> sigs ->
             line("${name}.${nm} = D\$.ovl([${sigs.join(', ')}]);".toString())
+        }
+        if (cn.annotations || cn.methods.any { it.annotations }) {
+            cn.methods.findAll { it.static && annOf(it, 'Memoized') }.each { _meta = true; line("${name}.${it.name} = D\$.memo(${name}.${it.name});".toString()) }
         }
         // Groovy unifies instance<->static property access (inst.staticField reads/writes the
         // static). Expose statics as prototype accessors so plain-JS writers (layout scripts)
@@ -1850,8 +2383,17 @@ class GroovyJsEmitter {
         // Traits and interfaces have no JS class, so `x instanceof Greetable` cannot be a native
         // instanceof -- register the names the class satisfies and let D$.isa answer.
         def ifn = ifaceNamesOf(cn)
+        if (cn.annotations && annOf(cn, 'Sortable')) ifn << 'Comparable'
+        instanceInits(cn).findAll { it.delegate }.each { Map mi ->
+            def tn = simpleTypeName(((ClassNode) mi.type).nameWithoutPackage)
+            def kind = DELEGATE_KINDS.get(tn)
+            if (_ifaceNames?.contains(tn) || _traitNames?.contains(tn)) ifn << tn
+            else if (_classNodesByName?.containsKey(tn)) ifn.addAll(ifaceNamesOf(_classNodesByName.get(tn)))
+            else if (kind == 'List' || kind == 'Map') { ifn << tn; ifn << kind }
+        }
         if (ifn) line("D\$.iface(${name}, [${ifn.collect { jsStr(it) }.join(', ')}]);".toString())
         if (isRecord(cn)) line("D\$.record(${name}, [${recordComponents(cn).collect { jsStr(it) }.join(', ')}]);".toString())
+        emitTransforms(cn, name)
         // Enum constants are declared AFTER the class so the class's own methods and statics
         // already exist on it.
         if (cn.isEnum()) emitEnumConstants(cn, name)
@@ -1952,6 +2494,12 @@ class GroovyJsEmitter {
         for (ClassNode tn : traits) _curStaticFields.addAll(staticFieldNames(tn))
         _curMethods = collectAllMethods(cn)
         _curStaticMethods = collectAllStaticMethods(cn)
+        def logName = logField(cn)
+        if (logName) _curStaticFields << logName
+        // @Category(T): the methods are for a T, so `this` is one and none of them is the class's own.
+        _inCategory = cn.annotations && annOf(cn, 'Category') != null
+        if (_inCategory) { _curMethods = new HashSet<String>(); _curFields = new HashSet<String>() }
+        _classOpNames = renamedOps(cn)
         scanTraitSuper(cn, traits)
         // gs architecture: instance methods become per-instance closures (fields lexical via
         // _self, `this` dynamic -- Vue hooks receive the proxy); statics + @GsNative stay on
@@ -1966,8 +2514,8 @@ class GroovyJsEmitter {
         }
         // An abstract method has no body to install, and installing an empty one would hide a
         // trait's or a parent's implementation.
-        def instanceMs = traitMs + realMs.findAll { !it.static && !isGsNative(it) && !(it.abstract && it.code == null) }
-        def protoMs = traitProtoMs + realMs.findAll { it.static || isGsNative(it) }
+        def instanceMs = _inCategory ? [] : traitMs + realMs.findAll { !it.static && !isGsNative(it) && !(it.abstract && it.code == null) }
+        def protoMs = _inCategory ? realMs : traitProtoMs + realMs.findAll { it.static || isGsNative(it) }
         Map<String, List<String>> staticOverloads = [:]
         _indentN++
         emitConstructor(cn, name, hasSuper, instanceMs, inner)
@@ -1983,6 +2531,8 @@ class GroovyJsEmitter {
             staticOverloads[nm] = sigs
         }
         _indentN--
+        _inCategory = false
+        _classOpNames = _opNames = [:]
         staticOverloads
     }
 
@@ -2081,22 +2631,26 @@ class GroovyJsEmitter {
     private List<Map> instanceInits(ClassNode cn) {
         List<Map> result = new ArrayList<Map>()
         Set<String> seen = new HashSet<String>()
-        for (PropertyNode p : cn.properties) if (!p.static) { seen << p.name; result << [name: p.name, expr: p.initialExpression, type: p.type] }
+        for (PropertyNode p : cn.properties) if (!p.static) { seen << p.name; result << initOf(p.field, p.initialExpression) }
         for (FieldNode f : cn.fields) {
             if (!f.static && !f.synthetic && f.name != 'metaClass' && !f.name.startsWith('$') && seen.add(f.name))
-                result << [name: f.name, expr: f.initialValueExpression, type: f.type]
+                result << initOf(f, f.initialValueExpression)
         }
         result
+    }
+
+    private Map initOf(FieldNode f, Expression expr) {
+        f.annotations ? [name: f.name, expr: expr, type: f.type, lazy: annOf(f, 'Lazy') != null, delegate: annOf(f, 'Delegate') != null] : [name: f.name, expr: expr, type: f.type]
     }
 
     /** Static fields and properties as [name, expr, type]; an enum's own constants are not among them. */
     private List<Map> staticInits(ClassNode cn) {
         List<Map> result = new ArrayList<Map>()
         Set<String> seen = new HashSet<String>()
-        for (PropertyNode p : cn.properties) if (p.static) { seen << p.name; result << [name: p.name, expr: p.initialExpression, type: p.type] }
+        for (PropertyNode p : cn.properties) if (p.static) { seen << p.name; result << initOf(p.field, p.initialExpression) }
         for (FieldNode f : cn.fields) {
             if (f.static && !f.synthetic && f.name != 'metaClass' && !seen.contains(f.name) &&
-                !(cn.isEnum() && f.initialValueExpression == null)) { seen << f.name; result << [name: f.name, expr: f.initialValueExpression, type: f.type] }
+                !(cn.isEnum() && f.initialValueExpression == null)) { seen << f.name; result << initOf(f, f.initialValueExpression) }
         }
         result
     }
@@ -2130,34 +2684,63 @@ class GroovyJsEmitter {
         _indentN++
         if (hasSuper) line('super.$gsBind();')
         line('const _self = this;')
+        if (cn.annotations) {
+            def gen = generatedMethods(cn)
+            if (hasSuper && gen) line('D$.regen(_self, ' + name + ', ' + jsList(gen) + ');')
+            emitAutoImplement(cn)
+        }
+        int supStart = _sb.length()
         emitSuperCapture(cn, instanceMs)
+        int supEnd = _sb.length()
         emitMethodClosures(instanceMs)
+        dropUnused('_super$', supStart, supEnd)
         _indentN--
         line('}')
+        List<String> comps = ctors ? null : record ? recordComponents(cn) : cn.annotations ? tupleMembers(cn) : null
         Closure emitInits = {
             inits.each { Map mi ->
                 resetLocals()
+                if (comps != null && comps.contains(mi.name)) return            // a constructor parameter, its default there
+                if (mi.lazy) { emitLazy('this', mi); return }
                 // A field with no initialiser keeps whatever a parent constructor gave it.
                 if (mi.expr != null) line("this.${mi.name} = ${emitExpr((Expression) mi.expr)};".toString())
                 else if (!record) line("if (this.${mi.name} === undefined) this.${mi.name} = ${zeroOf((ClassNode) mi.type)};".toString())
             }
+            inits.each { Map mi -> if (mi.delegate) emitDelegate(mi) }
             cn.objectInitializerStatements.each { Statement st -> resetLocals(); emitStmt(st) }
         }
-        if (record && !ctors) {
-            // The canonical constructor: the compact constructor's checks, then the components.
-            def comps = recordComponents(cn)
-            line("\$gsInit(${comps.join(', ')}) {".toString())
+        if (comps != null) {
+            // The canonical or tuple constructor: the checks written in pre, the members, then the rest.
+            def tc = annOf(cn, 'TupleConstructor')
+            def pre = tc?.getMember('pre'), post = tc?.getMember('post')
+            Map<String, Map> byName = inits.collectEntries { [(it.name): it] }
+            resetLocals()
+            def ps = comps.collect { String c ->
+                def mi = byName.get(c)
+                js(c) + ' = ' + (mi?.expr != null ? emitExpr((Expression) mi.expr) : record || mi == null ? 'null' : zeroOf((ClassNode) mi.type))
+            }
+            line("\$gsInit(${ps.join(', ')}) {".toString())
             _indentN++
             line('const _self = this;')
             if (hasSuper) line('super.$gsInit();')
-            def pre = cn.annotations.find { it.classNode?.nameWithoutPackage == 'TupleConstructor' }?.getMember('pre')
-            if (pre instanceof ClosureExpression) {
+            def hook = { Expression h ->
+                if (!(h instanceof ClosureExpression)) return
                 def savedLocals = _curLocals
                 _curLocals = new HashSet(comps)
-                emitBody(((ClosureExpression) pre).code, false)
+                emitBody(((ClosureExpression) h).code, false)
                 _curLocals = savedLocals
             }
-            comps.each { line("this.${it} = ${it} === undefined ? null : ${it};".toString()) }
+            hook(pre)
+            comps.each { line("this.${it} = ${isImmutable(cn) ? 'D$.frozen(' + js(it) + ')' : js(it)};".toString()) }
+            emitInits()
+            hook(post)
+            _indentN--
+            line('}')
+        } else if (!ctors && cn.annotations && annOf(cn, 'InheritConstructors')) {
+            line('$gsInit(...a) {')
+            _indentN++
+            line('const _self = this;')
+            if (hasSuper) line('super.$gsInit(...a);')
             emitInits()
             _indentN--
             line('}')
@@ -2167,6 +2750,7 @@ class GroovyJsEmitter {
             line("\$gsInit(${params}) {".toString())
             _indentN++
             line('const _self = this;')
+            if (c != null) { emitVarargs(c.parameters); emitNullCheck(c, cn, c.parameters) }
             emitCtorBody(c, name, hasSuper, emitInits)
             _indentN--
             line('}')
@@ -2187,9 +2771,9 @@ class GroovyJsEmitter {
                 line((i > 0 ? '} else ' : '') + "if (${cond.join(' && ')}) {".toString())
                 _indentN++
                 ps.eachWithIndex { Parameter p, int j ->
-                    if (varargs && j == max - 1) line("let ${p.name} = a.slice(${j});".toString())
-                    else if (p.initialExpression != null) line("let ${p.name} = a[${j}] === undefined ? ${emitExpr(p.initialExpression)} : a[${j}];".toString())
-                    else line("let ${p.name} = a[${j}];".toString())
+                    if (varargs && j == max - 1) line("let ${js(p.name)} = a.slice(${j});".toString())
+                    else if (p.initialExpression != null) line("let ${js(p.name)} = a[${j}] === undefined ? ${emitExpr(p.initialExpression)} : a[${j}];".toString())
+                    else line("let ${js(p.name)} = a[${j}];".toString())
                 }
                 emitCtorBody(c, name, hasSuper, emitInits)
                 _indentN--
@@ -2210,6 +2794,22 @@ class GroovyJsEmitter {
         int n = 0
         for (Parameter p : ps) if (typeToken(p.type) != 'null') n++
         n
+    }
+
+    /** {@code @AutoImplement}: every abstract method the class leaves out returns its type's empty value, or throws. */
+    private void emitAutoImplement(ClassNode cn) {
+        def a = annOf(cn, 'AutoImplement')
+        if (a == null) return
+        def exc = a.getMember('exception')?.text, msg = a.getMember('message')?.text
+        Set<String> names = ifaceNamesOf(cn)
+        def sup = simpleTypeName(cn.superClass?.nameWithoutPackage)
+        if (sup) names << sup
+        names.each { String n ->
+            _classNodesByName?.get(n)?.methods?.findAll { it.abstract && !it.synthetic }?.each { MethodNode m ->
+                def body = exc ? 'throw new ' + (isExceptionName(simpleTypeName(exc)) ? '(D$.exc(' + jsStr(simpleTypeName(exc)) + '))' : exc) + '(' + (msg ? jsStr(msg) : '') + ')' : 'return ' + zeroOf(m.returnType)
+                line('if (_self.' + m.name + ' === undefined) _self.' + m.name + ' = function() { ' + body + '; };')
+            }
+        }
     }
 
     private void emitCtorBody(ConstructorNode c, String name, boolean hasSuper, Closure emitInits) {
@@ -2244,7 +2844,7 @@ class GroovyJsEmitter {
     private void emitInstanceMethod(ClassNode cn, MethodNode m, String jsName = null) {
         def savedAsync = _inAsync
         _inAsync = (!isGsNative(m) && hasAwait(m.code)) ? 1 : 0
-        def prefix = (m.static ? 'static ' : '') + (_inAsync ? 'async ' : '')
+        def prefix = (m.static || _inCategory ? 'static ' : '') + (_inAsync ? 'async ' : '')
         def params = paramList(m.parameters)
         mapLine(m.lineNumber, m.columnNumber)
         line("${prefix}${methodName(jsName ?: m.name)}(${params}) {".toString())
@@ -2255,6 +2855,7 @@ class GroovyJsEmitter {
             _inStatic = m.static
             _indentN++
             line('const _self = this;')
+            emitPrologue(m, cn)
             emitBodyStmts(m, m.parameters, !isVoidReturn(m))
             _indentN--
             _inStatic = savedStatic
@@ -2337,15 +2938,21 @@ class GroovyJsEmitter {
                   ((m.name ==~ /[A-Za-z_\$][A-Za-z0-9_\$]*/) ? "_self.${m.name}".toString() : "_self[${jsStr(m.name)}]".toString())
         def savedAsync = _inAsync
         _inAsync = hasAwait(m.code) ? 1 : 0
-        line("${lhs} = ${_inAsync ? 'async ' : ''}function(${params}) {".toString())
+        boolean memo = annOf(m, 'Memoized') != null
+        if (memo) _meta = true
+        line("${lhs} = ${memo ? 'D$.memo(' : ''}${_inAsync ? 'async ' : ''}function(${params}) {".toString())
         _inClosure++
         _indentN++
-        line('const _this$ = (this === undefined || this === globalThis) ? _self : this;')
+        int proStart = _sb.length()
+        line(THIS_LINE)
+        int proEnd = _sb.length()
+        emitPrologue(m, m.declaringClass)
         emitBodyStmts(m, m.parameters, !isVoidReturn(m))
+        dropUnused('_this$', proStart, proEnd)
         _indentN--
         _inClosure--
         _inAsync = savedAsync
-        line('};')
+        line(memo ? '});' : '};')
     }
 
     /** True if the method carries the @GsNative annotation (body is raw JS in a block comment). */
@@ -2386,7 +2993,7 @@ class GroovyJsEmitter {
     private void emitBodyStmts(MethodNode m, Parameter[] params, boolean implicitReturn) {
         def savedLocals = _curLocals
         _curLocals = new HashSet(params*.name)
-        emitBody(m.code, implicitReturn)
+        if (annOf(m, 'TailRecursive')) emitTailBody(m, implicitReturn) else emitBody(m.code, implicitReturn)
         _curLocals = savedLocals
     }
 

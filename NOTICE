@@ -1,0 +1,10 @@
+GroovES
+Copyright i3soft
+
+GroovES was inspired by GrooScript (https://www.grooscript.org) by Jorge Franco.
+
+src/test/resources/groovyjs/gs-upstream.json contains test cases from GrooScript,
+which is licensed under the Apache License, Version 2.0, with this notice:
+
+    Grooscript library for Groovy
+    Copyright 2012 Developers and Contributors
