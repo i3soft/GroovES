@@ -38,7 +38,7 @@ mavenPublishing {
     coordinates(group.toString(), 'grooves', version.toString())
     pom {
         name = 'GroovES'
-        description = 'Groovy to modern JavaScript (ES6+) transpiler with its own small runtime and real source maps. Inspired by GrooScript.'
+        description = 'Groovy to modern JavaScript (ES6+) transpiler, for Groovy 5 and 6, with real source maps. Inspired by GrooScript.'
         url = 'https://github.com/i3soft/GroovES'
         licenses {
             license {
