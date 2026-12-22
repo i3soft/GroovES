@@ -127,15 +127,6 @@ JavaScript has one number type and no static types, and some differences are kep
 `src/test` holds the evidence: about 1,800 tests, most of which run the emitted JavaScript (in QuickJS,
 inside the JVM), many of them against what real Groovy prints, plus GrooScript's own test cases.
 
-### Speed
-
-A small script transpiles in about 6 ms once the JVM is warm, and 2 MB of Groovy in 2 to 3 seconds,
-most of it in Groovy's own parser. The first transpile in a new JVM takes about a second.
-
-The JavaScript keeps Groovy's rules at run time, which costs something: property access, `+` and method
-calls go through the runtime unless the types are known. Declare loop counters and totals as `int` and
-they become plain JavaScript arithmetic. For a hot spot, write the method in JavaScript with `@GsNative`.
-
 Transpiling never fetches or runs code: `@Grab` is ignored, so it is safe to transpile sources
 you did not write.
 
