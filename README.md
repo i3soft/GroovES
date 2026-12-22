@@ -127,6 +127,9 @@ JavaScript has one number type and no static types, and some differences are kep
 - Dates are written in English, and a named time zone takes its rules from the browser's `Intl`.
 - GINQ, `OffsetTime`, `ConfigSlurper` and XML are not supported.
 
+Writing Groovy for GroovES with an AI assistant? Give it [llms.txt](llms.txt): what is supported, what differs and
+examples that work, on one page.
+
 `src/test` holds the evidence: about 1,800 tests, most of which run the emitted JavaScript (in QuickJS,
 inside the JVM), many of them against what real Groovy prints, plus GrooScript's own test cases.
 
