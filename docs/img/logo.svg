@@ -1,9 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="GroovES">
-<circle cx="32" cy="32" r="31" fill="#0f3349"/>
-<g fill="none" stroke-linecap="round" stroke-width="2.6">
-<path stroke="#2f7fa3" d="M9.1 45.2A26.4 26.4 0 0 1 45.2 9.1M54.9 18.8A26.4 26.4 0 0 1 18.8 54.9"/>
-<path stroke="#9fd3e8" d="M13.7 42.6A21.1 21.1 0 0 1 42.6 13.7M50.3 21.4A21.1 21.1 0 0 1 21.4 50.3"/>
-</g>
-<rect x="20.5" y="20.5" width="23" height="23" rx="2.5" fill="#f2d21b"/>
-<circle cx="32" cy="32" r="3" fill="#0f3349"/>
+<path fill="#0f3349" d="M36 0H10Q0 0 0 10V54Q0 64 10 64H36z"/>
+<path fill="#f2d21b" d="M36 0H54Q64 0 64 10V54Q64 64 54 64H36z"/>
+<path fill="none" stroke="#d9eef6" stroke-width="8" d="M32 12H17Q8 12 8 21V43Q8 52 17 52H28V36H18"/><path fill="#0f3349" d="M40 8h20v4H44v4h16v4H44v4h16v4H40zM40 36h20v4H44v4h16v12H40v-4h16v-4H40z"/>
 </svg>
