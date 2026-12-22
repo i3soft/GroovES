@@ -9,6 +9,7 @@ Groovy → ES6+ JavaScript transpiler, one library: `io.github.i3soft:grooves`. 
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - [[goals]]: what GroovES is for and what it is not
+- [llms.txt](../llms.txt): how to write Groovy that transpiles, on one page for an AI assistant; `LlmsTxtSpec` runs its examples
 - [[decision-grab-is-inert]]: `@Grab` is disabled while parsing
 - [[decision-coordinates]]: why `io.github.i3soft:grooves`
 - [[decision-groovy-oracle]]: Groovy itself decides what correct output is

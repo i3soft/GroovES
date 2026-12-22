@@ -1,0 +1,116 @@
+# GroovES
+
+> Transpiles Groovy 5 and 6 source to self-contained ES6+ JavaScript for the browser. Library: `io.github.i3soft:grooves` on Maven Central, Java 17+. This page is what you need to write Groovy that transpiles and behaves as it does on the JVM.
+
+Write ordinary Groovy. The language, the everyday GDK and the Java classes listed below behave as in Groovy; the differences are under "What differs". Every `groovy` example here runs in the project's tests, in Groovy and as JavaScript, with the same output.
+
+## Transpile
+
+    def result = new GroovyJsEmitter('my-app').transpile(source)   // import io.github.i3soft.grooves.GroovyJsEmitter
+    result.success    // false when the source does not parse; result.errors says where
+    result.js         // the JavaScript, runtime included
+    result.map        // source map v3
+    result.warnings   // what the source uses and the output cannot do: read it, an empty list is the goal
+
+Use a new `GroovyJsEmitter` for each source. A class that is imported and not supported gives a warning; one written with its full package name in the code may not. No warning is not proof: run the result.
+
+## Supported
+
+- Statements, operators (overloading included), closures, lambdas, GStrings, regex, ranges, multiple assignment, `switch` expressions, pattern `instanceof`, try-with-resources.
+- Classes, inner and anonymous classes, interfaces, traits, enums, records, sealed types, generics (ignored at run time), named-argument constructors, `methodMissing`, `propertyMissing`, `metaClass`, categories.
+- AST transformations: `@ToString`, `@EqualsAndHashCode`, `@Canonical`, `@Immutable`, `@TupleConstructor`, `@MapConstructor`, `@Builder`, `@Sortable`, `@Singleton`, `@Lazy`, `@Delegate`, `@Memoized`, `@TailRecursive`, `@AutoClone`, `@AutoImplement`, `@InheritConstructors`, `@NullCheck`, `@Newify`, `@Category`, `@Log`.
+- GDK on lists, maps, sets, strings, numbers, ranges and dates: `collect`, `findAll`, `inject`, `groupBy`, `countBy`, `collectEntries`, `collate`, `sort`, `unique`, `withDefault`, `tokenize`, `padLeft`, and the rest.
+- Java: `Math`, the number wrappers, `String`, `StringBuilder`, `Arrays`, `Collections`, `Objects`, `Optional`, streams and `Collectors`, `UUID`, `Base64`, `Random`, `PriorityQueue`, `EnumMap`, the `Atomic` classes, the exception hierarchy.
+- JSON: `JsonOutput`, `JsonSlurper`, `JsonBuilder`.
+- Dates: `Date`, `SimpleDateFormat`, `Calendar`, `TimeCategory`, `java.time`.
+- Groovy 6: `async`/`await`, `yield return`, `for await`, `defer`, `val`, rest and map destructuring.
+
+```groovy
+import groovy.transform.Canonical
+
+@Canonical
+class Item { String name; int qty; BigDecimal price
+    BigDecimal getTotal() { qty * price } }
+
+def items = [new Item('Pen', 3, 1.25), new Item('Book', 1, 12.4), new Item('Ink', 2, 4.2)]
+println items.sort { -it.total }*.name.join(', ')
+println items.findAll { it.qty > 1 }.collectEntries { [it.name, it.total] }
+def label = switch (items.sum { it.total }) {
+    case { it > 100 } -> 'large'
+    case { it > 20 } -> 'medium'
+    default -> 'small'
+}
+println "$label: ${items.size()} items"
+```
+
+## Dates
+
+Patterns are Java's, not moment.js's or day.js's: `dd MMM yyyy HH:mm`, never `DD MMM YYYY`. `D` is the day of the year and `Y` the week year; an unknown letter throws `IllegalArgumentException`.
+
+| Want | Write | Not |
+|---|---|---|
+| 2026-03-05 | `yyyy-MM-dd` | `YYYY-MM-DD` |
+| 5 Mar 2026 | `d MMM yyyy` | `D MMM YYYY` |
+| Thursday | `EEEE` | `dddd` |
+| 2:07 PM | `h:mm a` | `h:mm A` |
+
+```groovy
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+def due = LocalDate.of(2026, 3, 5)
+println due.format('EEEE d MMMM yyyy') + ', ' + (due + 30) + ', ' + due.plusMonths(1).dayOfWeek
+println ChronoUnit.DAYS.between(due, LocalDate.of(2026, 12, 25)) + ' days, ' + Period.between(due, LocalDate.of(2026, 12, 25))
+println LocalDateTime.parse('2026-03-05T14:07').format(DateTimeFormatter.ofPattern('dd/MM/yyyy h:mm a'))
+println Duration.ofMinutes(135)
+def date = Date.parse('yyyy-MM-dd HH:mm', '2026-03-05 14:07')
+println date.format('d MMM yyyy HH:mm') + ' ' + (date + 1).format('EEE') + ' ' + date[Calendar.YEAR]
+```
+
+- Import a `java.time` class before using its name, as in Groovy.
+- Month and day names are English.
+- A named zone (`ZoneId.of('Europe/Paris')`) uses the browser's `Intl`.
+
+## The browser
+
+An undeclared name is the JavaScript global of that name: `document`, `window`, `fetch`, `localStorage`, `JSON`, `new WebSocket(url)`. A map is a plain object, a list is an array and a closure is a function, so all three pass to JavaScript as they are.
+
+    document.querySelector('#save').addEventListener('click') { e -> save(e.target.value) }
+
+    def load(url) {               // becomes an async function, so its caller awaits it too
+        def response = fetch(url).await()
+        response.json().await()
+    }
+
+    @GsNative
+    def cores() { /* return navigator.hardwareConcurrency; */ }   // JavaScript, written as it is
+
+## What differs
+
+- One number type. `2.0` prints `2`, `1.50` prints `1.5`, `1 / 0` is `Infinity`, whole numbers are exact to 2^53, and an `int` does not wrap. To show decimals, format: `String.format('%.2f', x)`.
+- `f(int)` and `f(long)` are one method: overloads are chosen by the arguments at run time. Overload on count, or on clearly different types.
+- `null.foo()` returns `null`, and an unknown property or an index out of range reads as `null`. Do not rely on the exception.
+- `'1' == 1` is true. `'ell' in 'hello'` is a substring test.
+- `list.pop()` and `list.push(x)` work at the end of the list. Say `removeLast()`, `removeFirst()`, `add(0, x)` or `list << x` instead.
+- `new Date(2026, 0, 15)` takes the full year, as JavaScript does. Use `LocalDate.of(2026, 1, 15)` or `Date.parse(...)`.
+- A method that awaits returns a promise.
+- A lazy GString `"${-> x}"` is evaluated once.
+- `obj as SomeTrait` and `withTraits` do not work: implement the trait in the class.
+
+```groovy
+def price = 1.5, stack = [1, 2, 3]
+stack << 4
+println String.format('%.2f', price) + ' ' + stack.removeLast() + ' ' + stack.removeFirst() + ' ' + stack
+```
+
+## Not supported
+
+GINQ, XML and `ConfigSlurper`, files, sockets, processes and threads, JDBC, reflection, `@Grab`, `Eval` and `GroovyShell`, `OffsetTime`, a `Locale` other than English.
+
+## More
+
+- [README](https://github.com/i3soft/GroovES/blob/main/README.md): the full list of constructs
+- [Differences and why](https://github.com/i3soft/GroovES/blob/main/docs/decision-groovy-deviations.md)
+- [Hundreds of small working examples](https://github.com/i3soft/GroovES/tree/main/src/test/resources/groovyjs): one `### name` per construct
+- [Playground](https://grooves.dymi.co/): transpile and run in the browser
