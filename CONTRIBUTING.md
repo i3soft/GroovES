@@ -47,6 +47,7 @@ Syntax and methods that need Groovy 6 go in `groovy6-language.txt`, which runs w
 | `src/main/resources/.../runtime.js` | The `D$` runtime, part of every output |
 | `src/main/resources/.../runtime-meta.js` | AST transformations, categories, `metaClass`; added when used |
 | `src/main/resources/.../runtime-java.js` | Streams, `Optional`, JSON, async and more; added when used |
+| `vite-plugin/` | The npm package for Vite, tested with `npm run jars && npm test` |
 | `docs/` | Why things are the way they are, starting at `docs/index.md` |
 
 ## Rules the code follows

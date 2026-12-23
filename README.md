@@ -59,6 +59,16 @@ one page, write `GroovyJsEmitter.runtime()` to a file of its own and transpile t
 `new GroovyJsEmitter('my-app').withoutRuntime()`. `VueFile` splits a `.vue` single-file component whose
 `<script lang="groovy">` GroovES transpiles.
 
+### With Vite, for Vue and React
+
+[vite-plugin-grooves](vite-plugin/README.md) lets an npm project import `.groovy` files and use `<script lang="groovy">` in
+`.vue` files, with live reload and source maps:
+
+```js
+import grooves from 'vite-plugin-grooves'
+export default { plugins: [grooves(), vue()] }
+```
+
 ## What it covers
 
 GroovES follows Groovy 5 and 6. The tests run each construct below through Groovy itself and through

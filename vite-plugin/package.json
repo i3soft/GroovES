@@ -1,0 +1,28 @@
+{
+  "name": "vite-plugin-grooves",
+  "version": "0.1.0",
+  "description": "Write Vue and React screens, or any browser module, in Groovy: a Vite plugin for the GroovES transpiler",
+  "keywords": ["vite-plugin", "rollup-plugin", "groovy", "grooves", "transpiler", "vue", "react"],
+  "license": "Apache-2.0",
+  "homepage": "https://grooves.dymi.co",
+  "repository": { "type": "git", "url": "git+https://github.com/i3soft/GroovES.git", "directory": "vite-plugin" },
+  "bugs": "https://github.com/i3soft/GroovES/issues",
+  "type": "module",
+  "exports": { ".": "./index.js", "./client": { "types": "./client.d.ts" } },
+  "files": ["index.js", "worker.groovy", "client.d.ts", "lib"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "jars": "cd .. && ./gradlew -q vitePluginJars -PgroovyVersion=6.0.2",
+    "test": "node --test --test-force-exit test/*.test.js",
+    "prepack": "npm run jars"
+  },
+  "peerDependencies": { "vite": ">=5" },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "jsdom": "^29.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.5",
+    "vue": "^3.5.48"
+  }
+}

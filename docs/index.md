@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # GroovES
@@ -17,4 +17,5 @@ Groovy → ES6+ JavaScript transpiler, one library: `io.github.i3soft:grooves`. 
 - [[decision-static-compilation]]: the emitter is `@CompileStatic`, in methods small enough for the JIT
 - [[decision-runtime-in-a-resource]]: the `D$` runtime is JavaScript files, three of them inlined only when used
 - [[decision-whole-number-operators]]: operators are runtime helpers, except between whole numbers
+- [[decision-vite-plugin]]: `vite-plugin/` is the npm package, and it runs Java
 - [[decision-source-map-marks]]: source positions travel in the emitted text and are read off the finished output
