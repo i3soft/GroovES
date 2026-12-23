@@ -3,3 +3,5 @@ build/
 .idea/
 *.iml
 .kotlin/
+vite-plugin/lib/
+node_modules/

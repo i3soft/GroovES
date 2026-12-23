@@ -14,6 +14,17 @@ Write ordinary Groovy. The language, the everyday GDK and the Java classes liste
 
 Use a new `GroovyJsEmitter` for each source. A class that is imported and not supported gives a warning; one written with its full package name in the code may not. No warning is not proof: run the result.
 
+## In a Vite project
+
+With `vite-plugin-grooves`, a `.groovy` file is a JavaScript module and a `.vue` file may hold `<script lang="groovy">`.
+
+    def Vue = require('vue')                        // import: a plain string, the whole module
+    def Money = require('./Money.groovy').default   // another Groovy file's default export
+    def rate = 2                                    // top-level names are named exports
+    [setup: { props -> [count: Vue.ref(0)] }]       // the last statement is the default export
+
+`<script setup>` cannot be Groovy: end the script with a map that has a `setup` closure. There is no JSX: call `React.createElement`.
+
 ## Supported
 
 - Statements, operators (overloading included), closures, lambdas, GStrings, regex, ranges, multiple assignment, `switch` expressions, pattern `instanceof`, try-with-resources.

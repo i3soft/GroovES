@@ -26,3 +26,29 @@ jobs:
         with:
           name: test-report-groovy-${{ matrix.groovy }}
           path: build/reports/tests
+  vite-plugin:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { vite: 5, vue: 5 }
+          - { vite: 8, vue: 6 }
+    name: Vite ${{ matrix.vite }}
+    defaults:
+      run:
+        working-directory: vite-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm install --no-save vite@${{ matrix.vite }} @vitejs/plugin-vue@${{ matrix.vue }}
+      - run: npm run jars
+      - run: npm test

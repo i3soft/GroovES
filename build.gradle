@@ -63,3 +63,9 @@ mavenPublishing {
         }
     }
 }
+
+// The jars vite-plugin/ runs: GroovES, Groovy and their licences.
+tasks.register('vitePluginJars', Sync) {
+    from jar, configurations.runtimeClasspath, 'LICENSE', 'NOTICE'
+    into 'vite-plugin/lib'
+}

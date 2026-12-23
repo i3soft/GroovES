@@ -1,5 +1,10 @@
 # Changelog
 
+## vite-plugin-grooves 0.1.0
+
+- `import` a `.groovy` file, or use `<script lang="groovy">` in a `.vue` file, in a [Vite](https://vite.dev) project:
+  [vite-plugin](vite-plugin/README.md).
+
 ## 1.3.0
 
 **Added**
