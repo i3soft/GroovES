@@ -1,6 +1,6 @@
 ---
 type: index
-updated: 2026-12-23
+updated: 2026-12-29
 ---
 
 # GroovES
@@ -18,4 +18,5 @@ Groovy → ES6+ JavaScript transpiler, one library: `io.github.i3soft:grooves`. 
 - [[decision-runtime-in-a-resource]]: the `D$` runtime is JavaScript files, three of them inlined only when used
 - [[decision-whole-number-operators]]: operators are runtime helpers, except between whole numbers
 - [[decision-vite-plugin]]: `vite-plugin/` is the npm package, and it runs Java
+- [[decision-reverse]]: `reverse/` turns `@GsNative` methods into Groovy by rule, and runs both versions
 - [[decision-source-map-marks]]: source positions travel in the emitted text and are read off the finished output

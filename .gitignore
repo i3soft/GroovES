@@ -4,4 +4,5 @@ build/
 *.iml
 .kotlin/
 vite-plugin/lib/
+reverse/lib/
 node_modules/
