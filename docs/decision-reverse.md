@@ -28,6 +28,11 @@ by hand is easy to get almost right, because the same text often means something
   from what the method does with them. The answer names what was not reached.
 - **The differences GroovES has on purpose are accepted and listed**, for each method ([[decision-groovy-deviations]]).
   Anything else leaves the method native.
+- **Going on where JavaScript throws is accepted, never ending is not.** Rounds of loops are counted, not timed, so the same
+  method gets the same verdict on a slow machine.
+- **The same code compares in Node and in a page.** `check.js` needs an empty JavaScript world and nothing else.
+  `compare.js` makes one with `vm` in a worker thread, `compare.browser.js` with a worker in a sandboxed frame.
+  `package.json`'s `browser` field picks one, and `test/browser.test.js` holds both to the same answers.
 - **The tests plant faults.** `test/compare.test.js` breaks a conversion in one place and fails when the comparison does not
   notice. `test/rules.test.js` runs each rule's Groovy next to its JavaScript.
 

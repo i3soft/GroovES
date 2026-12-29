@@ -71,6 +71,21 @@ A `.js` or `.mjs` module becomes a class whose `make()` returns what the module 
 be one file, without imports. The report shows how much of it the comparison reached; run the library's own tests as well. A
 library that takes any value from anyone is what `--exact` is for.
 
+## In a page
+
+`npm run build` makes `dist/grooves-reverse.js`, the same converter and comparison for a browser, for an editor with a
+button that converts the open file:
+
+```js
+groovesReverse.useServer(question => fetch('/ask', { method: 'POST', body: JSON.stringify(question) }).then(r => r.json()))
+const { methods, textWith } = await groovesReverse.reverse(text, { vue: false, onMethod: (method, count) => {} })
+textWith(method => method.status === 'same')   // the file with only these converted
+```
+
+The server answers what [`worker.groovy`](worker.groovy) answers: it parses and transpiles, and runs nothing. Each entry of
+`methods` has the JavaScript as `was` and the Groovy as `is`. The methods are run in a sandboxed frame without an address and
+without a network, so somebody else's code reaches neither the page nor its session.
+
 ## What it does not see
 
 - The browser is a stand-in that answers every call and writes it down, not a real one.

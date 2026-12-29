@@ -29,15 +29,13 @@ let failed = 0
 for (const arg of args) for (const path of find(arg)) {
   const isLibrary = /\.m?js$/.test(path), file = statSync(arg).isDirectory() ? relative(arg, path) : basename(path).replace(/\.m?js$/, '.groovy')
   let text = readFileSync(path, 'utf8')
-  const windows = text.includes('\r\n')
-  if (windows) text = text.replace(/\r\n/g, '\n')
   try {
-    if (isLibrary) text = library(text, className(path))
+    if (isLibrary) text = library(text.replaceAll('\r\n', '\n'), className(path))
     if (!text.includes('@GsNative')) continue
     const result = await reverse(text, { vue: path.endsWith('.vue'), exact })
     results.push({ file, methods: result.methods })
     console.error(`${file}: ${result.methods.filter(m => m.status !== 'native').length} of ${result.methods.length}`)
-    if (out) { mkdirSync(dirname(join(out, file)), { recursive: true }); writeFileSync(join(out, file), windows ? result.text.replace(/\n/g, '\r\n') : result.text) }
+    if (out) { mkdirSync(dirname(join(out, file)), { recursive: true }); writeFileSync(join(out, file), result.text) }
   } catch (e) { failed++; console.error(`${file}: ${e.message}`) }
 }
 const text = report(results)

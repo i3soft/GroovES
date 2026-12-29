@@ -5,4 +5,5 @@ build/
 .kotlin/
 vite-plugin/lib/
 reverse/lib/
+reverse/dist/
 node_modules/

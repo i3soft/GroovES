@@ -1,6 +1,6 @@
 // The report on converted files, as Markdown.
 
-import { ACCEPTED } from './compare.js'
+import { ACCEPTED } from './check.js'
 
 const code = s => '`' + String(s).replace(/`/g, "'").replace(/\s*\n\s*/g, ' ') + '`'
 const count = (list, test) => list.filter(test).length

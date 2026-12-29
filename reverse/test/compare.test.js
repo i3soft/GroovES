@@ -58,6 +58,25 @@ describe('the comparison', () => {
     assert.equal(wrong.why, 'it does not do the same')
   })
 
+  it('does not take a loop without end for carrying on where JavaScript throws', async () => {
+    const [m] = (await reverse(inClass("static m(n) { while (n.id !== 'x') n = n.next; return n }"))).methods
+    assert.deepEqual([m.status, m.first.is], ['native', 'never ends'])
+  })
+
+  it('counts a statement after an error as not reached', async () => {
+    const [m] = (await reverse(inClass("static m(el, k) { if (k === 'x') { el.focus(); null.x; alert('no') } switch (k) { case 'a': for (var i = 0, n = 2; i < n; i++) el.blur(); break; default: el.click() } }"))).methods
+    assert.deepEqual([m.reached, m.statements, m.missed], [9, 10, ["alert('no')"]])
+  })
+
+  it('converts only the methods asked for, and keeps the line ends', async () => {
+    const source = 'class Page {\r\n    @GsNative\r\n    static a(x) {/* return x.b; */}\r\n\r\n    @GsNative\r\n    static c(x) {/* return x.d; */}\r\n}\r\n'
+    const { methods, text, textWith } = await reverse(source)
+    assert.equal(text.includes('@GsNative'), false)
+    assert.equal(textWith(m => m.name === 'Page.c'), 'class Page {\r\n    @GsNative\r\n    static a(x) {/* return x.b; */}\r\n\r\n    static c(x) {\r\n        return x.d\r\n    }\r\n}\r\n')
+    assert.equal(textWith(() => false), source)
+    assert.deepEqual([methods[1].was, methods[1].is], ['@GsNative\nstatic c(x) {/* return x.d; */}', 'static c(x) {\n    return x.d\n}'])
+  })
+
   it('lists the differences that are accepted', async () => {
     const statusOf = async m => { const r = (await reverse(inClass(m))).methods[0]; return [r.status, ...r.accepted] }
     assert.deepEqual(await statusOf('static m(a) { return a.b === 1 }'), ['listed', 'throws'])

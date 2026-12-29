@@ -6,7 +6,7 @@ export function world({ keys, facts, names, returns, holds, inLocation, runsNow,
   const HOSTLIST = /^(querySelectorAll\(\)|getElementsBy\w+\(\)|\.(files|children|childNodes|options|rows|cells|touches|changedTouches))$/
   const TEXTS = ['abc', 'Hello, big world', 'a b\nc', '12', ' x ', 'http://site.test/a/b.pdf?x=1#h', 'aGVsbG8=', 'é"<b>\'', 'A']
   const NUMBERS = [0, 1, 2, 3, 10, 37, -4, 0.1, 7.55, 1280, 65537]
-  let seed = 0, log = [], queue = [], calls = {}, cache = new Map(), paths = new WeakMap(), fns = new WeakMap(), nFns = 0, seen = {}, dead = false, happy = true, lost = null
+  let seed = 0, log = [], queue = [], calls = {}, cache = new Map(), paths = new WeakMap(), fns = new WeakMap(), nFns = 0, seen = {}, dead = false, happy = true, lost = null, rounds = 0, most = 0
 
   class Host { }
   class HostList { }
@@ -236,7 +236,8 @@ export function world({ keys, facts, names, returns, holds, inLocation, runsNow,
   const anything = new Proxy(function () { }, { get: (t, p) => p === 'prototype' ? t.prototype : typeof p === 'symbol' || p === 'then' ? undefined : anything, apply: () => anything, construct: () => anything, set: () => true })
 
   // ---- one run ----
-  async function run(trial, makeClasses, plan) {
+  async function run(trial, makeClasses, plan, turns) {
+    rounds = 0; most = turns
     seed = Math.imul(trial + 1, 2654435761) | 0; happy = trial < 6
     log = []; queue = []; calls = {}; cache = new Map(); paths = new WeakMap(); fns = new WeakMap(); nFns = 0; dead = false
     const g = globalThis
@@ -294,7 +295,7 @@ export function world({ keys, facts, names, returns, holds, inLocation, runsNow,
       for (const c in plan.statics) log.push(`fields of ${c} ${fields(classes[c], plan.statics[c])}`)
       log.push(`globals ${Object.keys(g).filter(k => !plan.keep.has(k)).map(k => k + ': ' + show(g[k])).join(', ')}`)
     }
-    const result = { log: log.slice(0, stop), ended: dead ? 'limit' : ended }
+    const result = { log: log.slice(0, stop), ended: rounds > most ? 'never' : dead ? 'limit' : ended }
     dead = true
     return result
     function seen_(n) { return calls['q ' + n] = (calls['q ' + n] ?? 0) + 1 }
@@ -304,5 +305,9 @@ export function world({ keys, facts, names, returns, holds, inLocation, runsNow,
   const T = 1798545600000, RealDate = Date   // the clock stands still
   globalThis.Date = class Date extends RealDate { constructor(...a) { if (a.length) super(...a); else super(T) } static now() { return T } }
   Math.random = () => 0.4375
-  return { run, soFar: () => log, lost: e => lost?.(e) }   // lost: a rejected promise nobody looked at
+  return {
+    run,
+    round: () => { if (dead || ++rounds > most) { dead = true; throw new Stop() } },
+    lost: e => lost?.(e)   // a rejected promise nobody looked at
+  }
 }

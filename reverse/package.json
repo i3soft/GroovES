@@ -9,18 +9,25 @@
     "grooves-reverse": "cli.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.11"
   },
   "scripts": {
     "jars": "cd .. && ./gradlew -q reverseJars",
-    "test": "node --test --test-force-exit test/*.test.js"
+    "build": "node build.js",
+    "test": "node build.js && node --test --test-force-exit test/*.test.js"
   },
   "dependencies": {
     "acorn": "^8.15.0"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "js-cookie": "^3.0.8",
     "klona": "^2.0.6",
-    "mitt": "^3.0.1"
+    "mitt": "^3.0.1",
+    "playwright-core": "^1.66.1"
+  },
+  "browser": {
+    "./java.js": "./java.browser.js",
+    "./compare.js": "./compare.browser.js"
   }
 }

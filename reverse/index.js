@@ -59,14 +59,16 @@ async function settle(source, m, job, converter, exact) {
 }
 
 /**
- * Returns { text, methods }: the file as Groovy, and for each native method
- * { name, line, status: 'same' | 'listed' | 'native', why, accepted, first, raw, assumes, short, long, runs, reached, statements, groovy }.
- * `exact`: every spot in its exact spelling, right for any value and longer.
+ * Returns { text, methods, textWith }: the file as Groovy, and for each native method
+ * { name, line, status: 'same' | 'listed' | 'native', why, accepted, first, raw, assumes, short, long, runs, reached, statements, groovy, was, is }, `was` and `is` for a person to compare.
+ * `textWith(chosen)` is the file with only the methods converted that chosen(method) is true for.
+ * `exact`: every spot in its exact spelling, right for any value and longer. `onMethod(method, count)` hears of each when it is done.
  */
-export async function reverse(text, { vue = false, converter = convert, exact = false, onMethod } = {}) {
+export async function reverse(given, { vue = false, converter = convert, exact = false, onMethod } = {}) {
+  const lines = given.includes('\r\n') ? '\r\n' : '\n', text = given.replaceAll('\r\n', '\n')
   const source = await read(text, vue)
-  if (!source?.natives.length) return { text, methods: [] }
-  const js = await runtime(), edits = []
+  if (!source?.natives.length) return { text: given, methods: [], textWith: () => given }
+  const js = await runtime(), edits = new Map()
   const classes = Object.fromEntries(source.classes.map(c => [c.name, [...c.fields.map(f => ({ ...f, isMethod: false })), ...c.methods.map(m => ({ name: m.name, isStatic: m.isStatic, isMethod: true }))]]))
 
   const methods = await Promise.all(source.natives.map(async m => {
@@ -78,15 +80,20 @@ export async function reverse(text, { vue = false, converter = convert, exact = 
       const { body, result: { status, why, first, ...facts } } = await settle(source, m, { runtime: js, original: before.js, name: m.name, owner: m.owner.name, isStatic: m.isStatic, params: m.params, body: m.body, classes }, converter, exact)
       Object.assign(answer, facts, { groovy: body.groovy, raw: body.raw, assumes: grouped(body.assumes), short: body.assumes.length, long: body.spots.size - body.assumes.length, status })
       if (status === 'different' || status === 'untested') Object.assign(native(why ?? 'it does not do the same'), { first })
-      else edits.push(groovyEdit(source.script, m, body))
+      else {
+        const e = groovyEdit(source.script, m, body), indent = source.script.slice(source.script.lastIndexOf('\n', e[0]) + 1, e[0])
+        edits.set(answer, e)
+        Object.assign(answer, { was: source.script.slice(e[0], e[1]).replaceAll('\n' + indent, '\n'), is: e[2].replaceAll('\n' + indent, '\n') })
+      }
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e
       native(e.message)
     }
-    onMethod?.(answer)
+    onMethod?.(answer, source.natives.length)
     return answer
   }))
-  const out = edit(source.script, edits), whole = await transpile(out)
+  const whole = await transpile(edit(source.script, [...edits.values()]))
   if (!whole.success) throw new Error('The converted file does not transpile:\n' + whole.errors.join('\n'))
-  return { text: source.above + out + source.below, methods }
+  const textWith = chosen => (source.above + edit(source.script, methods.filter(m => edits.has(m) && chosen(m)).map(m => edits.get(m))) + source.below).replaceAll('\n', lines)
+  return { text: textWith(() => true), methods, textWith }
 }

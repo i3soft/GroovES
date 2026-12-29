@@ -33,7 +33,7 @@ export async function read(text, isVue = false) {
     }
     for (const k of c.ctors) k.range = [offset(k.code[0], k.code[1]), offset(k.code[2], k.code[3])]
   }
-  return { script, above, below: text.slice(above.length + script.length), classes: found.classes, names: found.names,
+  return { script, above, below: text.slice(above.length + script.length), classes: found.classes,
     statements: found.script.map(p => [offset(p[0], p[1]), offset(p[2], p[3])]), natives: found.classes.flatMap(c => c.methods.filter(m => m.native && m.hasBody)) }
 }
 
