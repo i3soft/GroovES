@@ -69,3 +69,9 @@ tasks.register('vitePluginJars', Sync) {
     from jar, configurations.runtimeClasspath, 'LICENSE', 'NOTICE'
     into 'vite-plugin/lib'
 }
+
+// The same for reverse/, which is not published.
+tasks.register('reverseJars', Sync) {
+    from jar, configurations.runtimeClasspath, 'LICENSE', 'NOTICE'
+    into 'reverse/lib'
+}

@@ -52,3 +52,22 @@ jobs:
       - run: npm install --no-save vite@${{ matrix.vite }} @vitejs/plugin-vue@${{ matrix.vue }}
       - run: npm run jars
       - run: npm test
+  reverse:
+    runs-on: ubuntu-latest
+    name: Reverse
+    defaults:
+      run:
+        working-directory: reverse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run jars
+      - run: npm test

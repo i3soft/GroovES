@@ -116,7 +116,7 @@ the emitted JavaScript, and the two must print the same.
   with Groovy's operators on them
 - **Groovy 6:** `async`/`await`, `yield return` generators, `for await`, `defer`, `val`, rest and map destructuring,
   `plusAssign` and the other compound-assignment operators, nested `copyWith`, and the new GDK methods
-- `@GsNative` methods: a JavaScript body written verbatim in a block comment
+- `@GsNative` methods: a JavaScript body written verbatim in a block comment. [reverse](reverse/README.md) turns them into Groovy
 - `x.await()` becomes `await`, and the function around it `async`
 - Output that runs on iOS 13 WebViews: no `?.`/`??` in the emitted code, nothing newer than ES2020
 

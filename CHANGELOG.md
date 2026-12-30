@@ -1,5 +1,11 @@
 # Changelog
 
+## grooves-reverse 0.1.0
+
+- Turns `@GsNative` methods, and JavaScript libraries, into Groovy, and runs both versions to show they do the same:
+  [reverse](reverse/README.md).
+- `npm run build` makes the same for a page, where the methods run in a sandboxed frame.
+
 ## vite-plugin-grooves 0.1.0
 
 - `import` a `.groovy` file, or use `<script lang="groovy">` in a `.vue` file, in a [Vite](https://vite.dev) project:
