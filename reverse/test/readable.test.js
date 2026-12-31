@@ -30,6 +30,12 @@ describe('readable', () => {
     assert.match(m.groovy, /if \(a\) r\+\+/)
   })
 
+  it('never writes toString with a radix short: the Groovy way would drop the radix', async () => {
+    // 0 prints the same in every radix, so a run alone would not notice
+    const m = await one('m() { var seq = 0; return seq.toString(16) }')
+    assert.match(m.groovy, /seq\."\$\{'toString'\}"\(16\)/)
+  })
+
   it('writes every spot out when asked to', async () => {
     assert.match((await one('m(a) { return a ? 1 : 2 }', { exact: true })).groovy, /Boolean\(a\) \? 1 : 2/)
   })

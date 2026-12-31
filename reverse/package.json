@@ -1,6 +1,6 @@
 {
   "name": "grooves-reverse",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Turns the JavaScript in @GsNative methods back into Groovy, and runs both to show they do the same",
   "license": "Apache-2.0",

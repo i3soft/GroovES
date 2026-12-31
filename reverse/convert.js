@@ -36,7 +36,7 @@ const ADDS = 'two numbers, or a string and something that prints the same in bot
 const NOT_EMPTY = 'not an empty list or map, nor NaN'
 const NOT_NULL = 'not null, or the catch does the same'
 const NOT_UNDEFINED = 'not undefined'
-const METHOD = { sort: 'its elements are strings', reverse: 'only the result is used', join: 'no element is null', toString: 'a string, or a number without a radix' }
+const METHOD = { sort: 'its elements are strings', reverse: 'only the result is used', join: 'no element is null', toString: 'a string, or a number' }
 const COMPARES = new Set(['==', '!=', '===', '!==', '<', '>', '<=', '>=', 'in', 'instanceof'])
 
 // Method names the output answers the Groovy way. A GString for a name reaches the object's own method.
@@ -485,7 +485,8 @@ export function convert(method, owner = {}, indent = 8, level = () => Infinity) 
       (m === 'find' && a.length === 1 && returnsBoolean(a[0])) ||
       (m === 'sort' && a.length === 1 && isFunction(a[0]) && a[0].params.length === 2) ||
       (m === 'toString' && !a.length && PRIMITIVE.has(on))
-    const o = receiver(c.object), called = same || short(n, 'method', METHOD[m] ?? 'a string, or its elements compare by value') ? memberName(m) : `"\${${quote(m)}}"`
+    // An argument to toString, a radix, only reaches the object's own method: the Groovy way drops it.
+    const o = receiver(c.object), called = same || !(m === 'toString' && a.length) && short(n, 'method', METHOD[m] ?? 'a string, or its elements compare by value') ? memberName(m) : `"\${${quote(m)}}"`
     const chain = m === 'then' && (a.length > 1 || hasCatch(n)), last = /^(then|catch|finally)$/.test(m) && n.parent.type === 'ExpressionStatement'
     return [calling(`${o}${dot}${called}`, a, argList(a, { drops: last || DROPS_RESULT.has(m), now: RUNS_NOW.has(m), caught: chain })), true]
   }
